@@ -1,0 +1,217 @@
+// Grievance / Objection module — file under s.15 (objections) or s.31 (grievance),
+// plus officer response workflow. Used via /grievances/:appId.
+import { useState, useEffect } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import { getApplication, getGrievances, fileGrievance, respondGrievance } from '../services/applicationService';
+import { useToast } from '../components/ui/Toast';
+import { ROLE_DASHBOARD } from '../mock/users';
+import PageHeader from '../components/ui/PageHeader';
+import { useLanguage } from '../components/i18n/LanguageProvider';
+
+const OFFICER_ROLES = ['lao', 'district', 'central'];
+
+// Public users see grievance status and type but NOT another person's personal details.
+// Officer users see full detail + can respond.
+// TODO (Backend): Filter by submitter identity server-side once auth is live.
+const STATUS_STYLE = {
+  filed:        'bg-blue-50 text-blue-700 border-blue-200',
+  under_review: 'bg-amber-50 text-amber-700 border-amber-200',
+  resolved:     'bg-green-100 text-green-700 border-green-300',
+  escalated:    'bg-red-50 text-red-700 border-red-200',
+};
+
+export default function GrievancePage() {
+  const { appId } = useParams();
+  const { t } = useLanguage();
+  const STATUS_LABEL = {
+    filed: t('grievance.status.filed'), under_review: t('grievance.status.under_review'), resolved: t('grievance.status.resolved'), escalated: t('grievance.status.escalated'),
+  };
+  const [app, setApp] = useState(null);
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const isOfficer = OFFICER_ROLES.includes(user.role);
+  const toast = useToast();
+
+  // Grievance form state
+  const [form, setForm] = useState({ type: 'Objection · s.15', name: '', subject: '', detail: '' });
+  const [submitted, setSubmitted] = useState(false);
+  // Respond state per row id
+  const [responses, setResponses] = useState({});
+
+  const load = () => {
+    getApplication(appId).then((data) => {
+      setApp(data);
+      setLoading(false);
+    });
+    setRows(getGrievances(appId));
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appId]);
+
+  if (loading) return <div className="flex justify-center py-12">{t('grievance.loading')}</div>;
+  if (!app) return <div className="p-6 text-center text-slate-500">{t('grievance.notFound')}</div>;
+
+  const home = ROLE_DASHBOARD[user.role] || '/';
+
+  const submitForm = (e) => {
+    e.preventDefault();
+    if (!form.subject.trim() || !form.detail.trim()) return;
+    fileGrievance(appId, form);
+    setSubmitted(true);
+    setForm({ type: form.type, name: '', subject: '', detail: '' });
+    setRows(getGrievances(appId));
+    toast(`✓ ${form.type.split(' · ')[0]} ${t('grievance.filedToast')}`, 'success');
+  };
+
+  const doRespond = (id) => {
+    const text = (responses[id] || '').trim();
+    if (!text) return;
+    respondGrievance(id, text);
+    setRows(getGrievances(appId));
+    setResponses((r) => ({ ...r, [id]: '' }));
+    toast(`✓ ${t('grievance.responseToast')}`, 'success');
+  };
+
+  return (
+    <div className="min-h-[80vh] bg-slate-50">
+      <PageHeader
+        title={t('grievance.title')}
+        subtitle={`${app.projectName} · ${app.district}, ${app.state}`}
+        breadcrumbs={[{ label: t('grievance.breadcrumb.project'), to: `/track/${appId}` }, { label: t('grievance.title') }]}
+        right={<Link to={home} className="text-xs font-bold text-navy hover:underline">{t('grievance.backToDashboard')}</Link>}
+      />
+
+      <div className="p-6 max-w-5xl mx-auto">
+
+      {submitted && (
+        <div className="mb-6 rounded-xl border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800">
+          {t('grievance.filedBanner')}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left — grievance list */}
+        <div className="lg:col-span-2 space-y-4">
+          {rows.length === 0 && (
+            <div className="bg-white rounded-xl border border-slate-200 p-6 text-sm text-slate-500 text-center">
+              {t('grievance.noRows')}
+            </div>
+          )}
+
+          {rows.map((g) => (
+            <div key={g.id} className="bg-white rounded-xl border border-slate-200 p-5">
+              <div className="flex items-start justify-between gap-3 mb-2">
+                <div>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border uppercase ${STATUS_STYLE[g.status]}`}>
+                    {STATUS_LABEL[g.status]}
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-400 ml-2">{t(`grievance.type.${g.typeKey}`)}</span>
+                </div>
+                <span className="text-[11px] text-slate-400">{new Date(g.filedAt).toLocaleString('en-IN', { dateStyle: 'medium' })}</span>
+              </div>
+
+              <h3 className="text-sm font-semibold text-slate-800">{g.subject}</h3>
+
+              {/* Public view: show subject + status only. Full detail visible to
+                  the submitter (matched by name/session) and officers only.
+                  TODO (Backend): Show full detail only to the submitter (by user ID)
+                  and assigned officers after JWT auth is implemented. */}
+              {isOfficer && (
+                <p className="text-sm text-slate-600 mt-1">{g.detail}</p>
+              )}
+
+              {/* Official response — safe to show publicly (no personal data) */}
+              {(g.response || g.status === 'resolved') && (
+                <div className="mt-3 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600">
+                  <span className="font-bold text-slate-800">{t('grievance.response')} </span>
+                  {g.response || t('grievance.responseResolved')}
+                  {/* NOTE: respondedBy (officer name) is internal — not shown publicly */}
+                  {isOfficer && g.respondedBy && (
+                    <p className="text-[10px] text-slate-400 mt-0.5">{t('grievance.respondedBy', { actor: g.respondedBy })} · {g.respondedAt && new Date(g.respondedAt).toLocaleDateString('en-IN')}</p>
+                  )}
+                </div>
+              )}
+
+              {/* Officer respond panel — authenticated officers only */}
+              {isOfficer && g.status !== 'resolved' && (
+                <div className="mt-3 flex gap-2">
+                  <input
+                    value={responses[g.id] || ''}
+                    onChange={(e) => setResponses((r) => ({ ...r, [g.id]: e.target.value }))}
+                    placeholder={t('grievance.responsePlaceholder')}
+                    className="flex-1 text-xs px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-navy"
+                  />
+                  <button
+                    onClick={() => doRespond(g.id)}
+                    disabled={!(responses[g.id] || '').trim()}
+                    className="text-xs font-semibold px-4 py-2 rounded-lg bg-navy text-white hover:bg-navy/90 disabled:opacity-40 transition"
+                  >
+                    {t('grievance.respond')}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Right — file a grievance */}
+        <div>
+          <form onSubmit={submitForm} className="bg-white rounded-xl border border-slate-200 p-5">
+            <h2 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
+              <span className="w-1 h-4 rounded-full bg-saffron" /> {t('grievance.fileHeading')}
+            </h2>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('grievance.typeLabel')}</label>
+            <select
+              value={form.type}
+              onChange={(e) => setForm({ ...form, type: e.target.value })}
+              className="w-full mb-3 text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-navy"
+            >
+              <option>{t('grievance.typeObjection')}</option>
+              <option>{t('grievance.typeGrievance')}</option>
+            </select>
+
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('grievance.name')}</label>
+            <input
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder={user.name || t('grievance.namePlaceholder')}
+              className="w-full mb-3 text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-navy"
+            />
+
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('grievance.subject')}</label>
+            <input
+              value={form.subject}
+              onChange={(e) => setForm({ ...form, subject: e.target.value })}
+              required
+              placeholder={t('grievance.subjectPlaceholder')}
+              className="w-full mb-3 text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-navy"
+            />
+
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('grievance.detail')}</label>
+            <textarea
+              value={form.detail}
+              onChange={(e) => setForm({ ...form, detail: e.target.value })}
+              required
+              rows={4}
+              placeholder={t('grievance.detailPlaceholder')}
+              className="w-full mb-4 text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-navy resize-none"
+            />
+
+            <button type="submit" className="w-full btn-gov-saffron !py-2.5 text-sm">
+              {t('grievance.submitBtn')}
+            </button>
+          </form>
+
+          <div className="mt-4 rounded-xl border border-brand-200 bg-brand-50 p-4 text-xs text-slate-600">
+            {t('grievance.helpBox')}
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+  );
+}

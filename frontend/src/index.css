@@ -1,0 +1,499 @@
+@import "tailwindcss";
+
+/* ═══════════════════════════════════════════════════════════════════
+   DHARA — Official Government of India Design System
+   Fonts: Merriweather (serif display) + Public Sans (UI) + Noto Sans Devanagari
+   ═══════════════════════════════════════════════════════════════════ */
+
+@theme {
+  /* Government Brand Colors */
+  --color-saffron: #FF9933;
+  --color-saffron-dark: #E68A00;
+  --color-saffron-light: #FFF3E0;
+  --color-navy: #0B2545;
+  --color-navy-light: #13315C;
+  --color-navy-dark: #061526;
+  --color-green: #138808;
+  --color-green-light: #1DB954;
+  --color-green-dark: #0D5C04;
+
+  /* Semantic UI colors */
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #d9e5ff;
+  --color-brand-200: #bcd2ff;
+  --color-brand-500: #0B2545;
+  --color-brand-600: #0B2545;
+  --color-brand-700: #13315C;
+
+  /* Wide content container (fills large monitors — GoI portal standard) */
+  --container-8xl: 1440px;
+}
+
+:root {
+  color-scheme: light;
+  font-family: 'Public Sans', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  color: #1e293b;
+  background-color: #f0f2f5;
+  scroll-behavior: smooth;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Typography
+   ────────────────────────────────────────────────────────────────── */
+.font-gov-serif { font-family: 'Merriweather', Georgia, serif; }
+.font-gov-sans  { font-family: 'Public Sans', 'Noto Sans Devanagari', system-ui, sans-serif; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Custom Scrollbar
+   ────────────────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #f1f5f9; }
+::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #64748b; }
+::-webkit-scrollbar-corner { background: #f1f5f9; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Animations (subtle, purposeful)
+   ────────────────────────────────────────────────────────────────── */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeInLeft {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes countUp {
+  from { opacity: 0; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+@keyframes pulse-soft {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.animate-fade-in-up    { animation: fadeInUp 0.5s ease-out both; }
+.animate-fade-in-left  { animation: fadeInLeft 0.5s ease-out both; }
+.animate-count-up      { animation: countUp 0.4s ease-out both; }
+.animate-shimmer       { background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.3) 50%, transparent 100%); background-size: 200% 100%; animation: shimmer 2s linear infinite; }
+.animate-pulse-soft    { animation: pulse-soft 2s ease-in-out infinite; }
+.animate-spin-slow     { animation: spin-slow 12s linear infinite; }
+
+.stagger-1 { animation-delay: 0.06s; }
+.stagger-2 { animation-delay: 0.12s; }
+.stagger-3 { animation-delay: 0.18s; }
+.stagger-4 { animation-delay: 0.24s; }
+.stagger-5 { animation-delay: 0.30s; }
+.stagger-6 { animation-delay: 0.36s; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Gradients (used sparingly, official tone)
+   ────────────────────────────────────────────────────────────────── */
+.gradient-tricolor {
+  background: linear-gradient(135deg, #FF9933 0%, #FFFFFF 50%, #138808 100%);
+}
+.gradient-navy {
+  background: linear-gradient(135deg, #0B2545 0%, #13315C 50%, #1a4a7a 100%);
+}
+.gradient-hero {
+  background: linear-gradient(160deg, #0B2545 0%, #13315C 35%, #1a4a7a 65%, #0B2545 100%);
+}
+.gradient-saffron {
+  background: linear-gradient(135deg, #FF9933 0%, #E68A00 100%);
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Glass Effect (subtle, only for specific overlays)
+   ────────────────────────────────────────────────────────────────── */
+.glass {
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.glass-dark {
+  background: rgba(11, 37, 69, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.glass-light {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Section Divider (tricolor)
+   ────────────────────────────────────────────────────────────────── */
+.section-divider {
+  height: 3px;
+  background: linear-gradient(90deg, #FF9933 33%, #FFFFFF 33% 66%, #138808 66%);
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Government Button Styles (clean, accessible, not pill-heavy)
+   ────────────────────────────────────────────────────────────────── */
+.btn-gov-primary {
+  background: #0B2545;
+  color: white;
+  padding: 10px 20px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.875rem;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 8px rgba(11, 37, 69, 0.2);
+  border: none;
+  cursor: pointer;
+}
+.btn-gov-primary:hover { background: #13315C; box-shadow: 0 4px 14px rgba(11, 37, 69, 0.3); transform: translateY(-1px); }
+.btn-gov-primary:focus-visible { outline: 2px solid #FF9933; outline-offset: 2px; }
+.btn-gov-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.btn-gov-saffron {
+  background: #FF9933;
+  color: white;
+  padding: 10px 20px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.875rem;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 8px rgba(255, 153, 51, 0.2);
+  border: none;
+  cursor: pointer;
+}
+.btn-gov-saffron:hover { background: #E68A00; box-shadow: 0 4px 14px rgba(255, 153, 51, 0.3); transform: translateY(-1px); }
+.btn-gov-saffron:focus-visible { outline: 2px solid #0B2545; outline-offset: 2px; }
+
+.btn-gov-outline {
+  background: transparent;
+  color: #0B2545;
+  padding: 10px 20px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.875rem;
+  transition: all 0.2s ease;
+  border: 2px solid #0B2545;
+  cursor: pointer;
+}
+.btn-gov-outline:hover { background: #0B2545; color: white; transform: translateY(-1px); }
+.btn-gov-outline:focus-visible { outline: 2px solid #FF9933; outline-offset: 2px; }
+
+.btn-gov-ghost {
+  background: transparent;
+  color: #334155;
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-weight: 500;
+  font-size: 0.8125rem;
+  transition: all 0.15s ease;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.btn-gov-ghost:hover { background: #f1f5f9; border-color: #e2e8f0; }
+.btn-gov-ghost:focus-visible { outline: 2px solid #0B2545; outline-offset: 2px; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Card Elevations
+   ────────────────────────────────────────────────────────────────── */
+.card-gov {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  box-shadow: 0 1px 2px rgba(11, 37, 69, 0.04);
+}
+.card-gov:hover {
+  box-shadow: 0 8px 24px rgba(11, 37, 69, 0.08);
+  border-color: #cbd5e1;
+}
+
+/* Static cards — tables/lists that shouldn't lift on hover */
+.card-gov-static {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(11, 37, 69, 0.04);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.card-gov-static:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 16px rgba(11, 37, 69, 0.06);
+}
+
+/* Elevated card for hero/feature */
+.card-gov-elevated {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 4px 16px rgba(11, 37, 69, 0.06);
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.card-gov-elevated:hover {
+  box-shadow: 0 12px 32px rgba(11, 37, 69, 0.12);
+  border-color: #cbd5e1;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Base Table Styling
+   ────────────────────────────────────────────────────────────────── */
+table thead th {
+  background: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #64748b;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+  padding: 10px 12px;
+}
+table tbody td { padding: 10px 12px; font-size: 0.875rem; color: #1e293b; }
+table tbody tr { transition: background-color 0.15s ease; }
+table tbody tr:hover { background: #f8fafc; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Badge / Status helpers
+   ────────────────────────────────────────────────────────────────── */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+.badge-saffron { background: #FFF3E0; color: #E68A00; }
+.badge-navy { background: #eef4ff; color: #0B2545; }
+.badge-green { background: #dcfce7; color: #138808; }
+.badge-red { background: #fef2f2; color: #dc2626; }
+.badge-amber { background: #fffbeb; color: #d97706; }
+.badge-blue { background: #eff6ff; color: #2563eb; }
+.badge-purple { background: #f5f3ff; color: #7c3aed; }
+.badge-slate { background: #f1f5f9; color: #475569; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Form Inputs (consistent)
+   ────────────────────────────────────────────────────────────────── */
+.input-gov {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  color: #1e293b;
+  background: white;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input-gov:focus { outline: none; border-color: #0B2545; box-shadow: 0 0 0 3px rgba(11, 37, 69, 0.12); }
+.input-gov::placeholder { color: #94a3b8; }
+.input-gov:disabled { background: #f1f5f9; color: #94a3b8; cursor: not-allowed; }
+
+.select-gov {
+  width: 100%;
+  padding: 10px 36px 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  color: #1e293b;
+  background-color: white;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.5rem center;
+  background-size: 1.25rem;
+  appearance: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.select-gov:focus { outline: none; border-color: #0B2545; box-shadow: 0 0 0 3px rgba(11, 37, 69, 0.12); }
+
+/* ──────────────────────────────────────────────────────────────────
+   Breadcrumb
+   ────────────────────────────────────────────────────────────────── */
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #94a3b8;
+}
+.breadcrumb a { color: inherit; transition: color 0.15s ease; text-decoration: none; }
+.breadcrumb a:hover { color: #0B2545; }
+.breadcrumb .sep { color: #cbd5e1; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Page Header (used across dashboards + pages)
+   ────────────────────────────────────────────────────────────────── */
+.page-header {
+  background: white;
+  border-bottom: 1px solid #e2e8f0;
+}
+.page-header-inner {
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+@media (min-width: 640px) {
+  .page-header-inner {
+    padding: 20px 24px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+@media (min-width: 1024px) {
+  .page-header-inner { padding: 20px 32px; }
+}
+.page-header-title {
+  font-family: 'Merriweather', Georgia, serif;
+  font-weight: 900;
+  font-size: 1.5rem;
+  color: #0B2545;
+  line-height: 1.2;
+}
+@media (min-width: 640px) { .page-header-title { font-size: 1.75rem; } }
+.page-header-sub {
+  font-size: 0.875rem;
+  color: #64748b;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.page-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (min-width: 640px) { .page-header-actions { margin-left: auto; } }
+
+/* ──────────────────────────────────────────────────────────────────
+   Notice / Marquee (utility bar)
+   ────────────────────────────────────────────────────────────────── */
+.notice-bar {
+  background: rgba(255, 243, 224, 0.6);
+  border-bottom: 1px solid rgba(230, 138, 0, 0.2);
+  color: #B45309;
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+.notice-bar-inner { display: flex; align-items: center; gap: 0.75rem; padding: 0.375rem 0; }
+.notice-bar-label {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #0B2545;
+  color: #fff;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+.notice-bar-all { flex-shrink: 0; font-weight: 700; color: #0B2545; font-size: 0.6875rem; text-decoration: underline; text-underline-offset: 2px; }
+.notice-ticker { overflow: hidden; white-space: nowrap; }
+.notice-ticker .track { display: inline-block; animation: notice-scroll 36s linear infinite; }
+@keyframes notice-scroll { from { transform: translateX(10%); } to { transform: translateX(-100%); } }
+.ticker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: 2.5rem;
+  color: #78350F;
+}
+.ticker-item::before { content: '✦'; font-size: 0.5rem; color: #E68A00; }
+.ticker-item:hover { color: #0B2545; }
+.ticker-item span { color: #B45309; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Focus visible (accessibility)
+   ────────────────────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid #0B2545;
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) { outline: none; }
+
+/* ──────────────────────────────────────────────────────────────────
+   Noise Texture Overlay (subtle, hero only)
+   ────────────────────────────────────────────────────────────────── */
+.noise-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.015;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  pointer-events: none;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Map parcel labels (HTML markers, not glyph-based)
+   ────────────────────────────────────────────────────────────────── */
+.parcel-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid #94a3b8;
+  white-space: nowrap;
+  pointer-events: none;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Skeleton / Loading
+   ────────────────────────────────────────────────────────────────── */
+.skeleton {
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 6px;
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Print styles
+   ────────────────────────────────────────────────────────────────── */
+@media print {
+  .no-print { display: none !important; }
+  .card-gov, .card-gov-static { box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+  .btn-gov-primary, .btn-gov-saffron, .btn-gov-outline, .btn-gov-ghost { display: none !important; }
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   Reduced motion
+   ────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
