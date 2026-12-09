@@ -1,6 +1,9 @@
 import { currentUser } from './services/workflow';
 import { Suspense, lazy, useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Outlet, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Outlet, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { USE_APPLICATION_API, WORKFLOW_REVIEW_ROLES } from './config/env';
+import ApplicationList from './components/application/ApplicationList';
+import ApplicationReport from './components/application/ApplicationReport';
 import Navbar from './components/layout/Navbar';
 import CaseData from './components/layout/CaseData';
 import { USE_MOCK } from './config/env';
@@ -10,6 +13,8 @@ import { ToastProvider } from './components/ui/Toast';
 import { LanguageProvider } from './components/i18n/LanguageProvider';
 import ChatbotWidget from './components/ui/ChatbotWidget';
 import { ROLE_DASHBOARD } from './mock/users';
+import { DEMO_USER_CHANGED, readDemoUser, storeDemoUser } from './services/demoUserStorage';
+import { restoreDemoUser } from './services/userService';
 
 // Static pages (always in initial bundle)
 import Home from './pages/Home/Home';
@@ -23,21 +28,24 @@ import NotFound from './pages/NotFound';
 
 // ── PUBLIC pages — lazy (no login required) ──────────────────────────────
 const MapView           = lazy(() => import('./pages/Citizen/MapView'));
+const PersistentMapView = lazy(() => import('./pages/Citizen/PersistentMapView'));
 const TrackApplication  = lazy(() => import('./pages/Citizen/TrackApplication'));
 const CompensationPage  = lazy(() => import('./pages/CompensationPage'));
+const FinancialCasePage = lazy(() => import('./pages/FinancialCasePage'));
+const MyCompensationPage = lazy(() => import('./pages/MyCompensationPage'));
 const GrievancePage     = lazy(() => import('./pages/GrievancePage'));
+const GrievanceRegister = lazy(() => import('./pages/GrievanceRegister'));
+const GrievanceDetail   = lazy(() => import('./pages/GrievanceDetail'));
+const GrievanceTracking = lazy(() => import('./pages/GrievanceTracking'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const ReportsPage       = lazy(() => import('./pages/ReportsPage'));
 
-// ── AUTHENTICATED pages — lazy ────────────────────────────────────────────
-// TODO (Backend): Replace ProtectedRoute localStorage check with Spring
-//   Security + JWT validation. localStorage is NOT a security boundary —
-//   it only prevents accidental navigation. Real RBAC must be enforced
-//   server-side once the backend is live.
+// ── Pages that use the selected demonstration role — lazy ──────────────
 const ApplyAcquisition = lazy(() => import('./pages/Citizen/ApplyAcquisition'));
 const CaseDetail       = lazy(() => import('./pages/Officer/CaseDetail'));
 const EarlyWarning     = lazy(() => import('./pages/EarlyWarning'));
 const FieldWorks       = lazy(() => import('./pages/Office/FieldWorks'));
+const PersistentFieldWorks = lazy(() => import('./pages/Office/PersistentFieldWorks'));
 const OfficerDashboard = lazy(() => import('./pages/Officer/OfficerDashboard'));
 const AdminDashboard   = lazy(() => import('./pages/Admin/AdminDashboard'));
 
@@ -52,11 +60,10 @@ const PIADashboard      = lazy(() => import('./pages/dashboards/PIADashboard'));
 const PolicyDashboard   = lazy(() => import('./pages/dashboards/PolicyDashboard'));
 
 // ---------------------------------------------------------------------------
-// ProtectedRoute — FRONTEND-ONLY guard. NOT a real security boundary.
-// TODO (Backend): Remove and replace with server-side JWT enforcement.
+// ProtectedRoute preserves the original demonstration navigation rules.
 // ---------------------------------------------------------------------------
 function ProtectedRoute({ children, requiredRoles }) {
-  const user = currentUser();
+  const user = readDemoUser();
   if (!user?.role) return <Navigate to="/login" replace />;
   if (requiredRoles && !requiredRoles.includes(user.role)) {
     return <Navigate to={ROLE_DASHBOARD[user.role] || '/'} replace />;
@@ -66,7 +73,7 @@ function ProtectedRoute({ children, requiredRoles }) {
 
 // /dashboard → redirect to the logged-in user's role dashboard
 function DashboardRedirect() {
-  const user = currentUser();
+  const user = readDemoUser();
   return <Navigate to={ROLE_DASHBOARD[user?.role] || '/login'} replace />;
 }
 
@@ -80,21 +87,61 @@ function PageLoader() {
 
 const S = (C) => <Suspense fallback={<PageLoader />}><C /></Suspense>;
 
-function Layout() {
-  const [user, setUser] = useState(() => currentUser());
+function LandMap() {
+  const [params] = useSearchParams();
+  return USE_APPLICATION_API && !params.has('align') && !params.has('city') ? S(PersistentMapView) : S(MapView);
+}
 
-  // Re-read user from localStorage whenever login/logout happens
+function TrackingDetails() {
+  const { id } = useParams();
+  // Legacy mock links from maps and notices still open the original standalone report.
+  return USE_APPLICATION_API && (/^\d+$/.test(id) || id.startsWith('DHARA-'))
+    ? <ApplicationReport />
+    : S(TrackApplication);
+}
+
+
+function Layout() {
+  const [user, setUser] = useState(readDemoUser);
+  const [restoring, setRestoring] = useState(() => Boolean(readDemoUser().id));
+
   useEffect(() => {
-    const sync = () => setUser(currentUser());
-    window.addEventListener('dhara:authchange', sync);
-    return () => window.removeEventListener('dhara:authchange', sync);
+    const controller = new AbortController();
+    const saved = readDemoUser();
+    const sync = () => {
+      controller.abort();
+      setUser(readDemoUser());
+      setRestoring(false);
+    };
+
+    window.addEventListener(DEMO_USER_CHANGED, sync);
+    if (saved.id) {
+      restoreDemoUser(saved, controller.signal)
+        .then((selected) => {
+          if (!controller.signal.aborted) storeDemoUser(selected);
+        })
+        .catch(() => {
+          // Keep a previously confirmed selection when the API is temporarily unavailable.
+          if (!controller.signal.aborted && !saved.source) storeDemoUser(null);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setRestoring(false);
+        });
+    } else if (localStorage.getItem('user') !== null) {
+      storeDemoUser(null);
+    }
+
+    return () => {
+      controller.abort();
+      window.removeEventListener(DEMO_USER_CHANGED, sync);
+    };
   }, []);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
       <Navbar user={user} />
       <main id="main" className="flex-1">
-        {USE_MOCK ? <Outlet /> : <CaseData user={user}><Outlet /></CaseData>}
+        {restoring ? <PageLoader /> : <Outlet />}
       </main>
       <Footer role={user.role} />
       <ChatbotWidget />
@@ -120,17 +167,21 @@ export default function App() {
           <Route path="/contact"  element={<Contact />} />
           <Route path="/login"    element={<Login />} />
           <Route path="/register" element={<Register />} />
-          <Route path="/map"      element={S(MapView)} />
-          <Route path="/track"    element={<TrackList />} />
-          <Route path="/track/:id"              element={S(TrackApplication)} />
-          <Route path="/track/:id/compensation" element={S(CompensationPage)} />
-          <Route path="/grievances/:appId"      element={S(GrievancePage)} />
+          <Route path="/map"      element={<LandMap />} />
+          <Route path="/track"    element={USE_APPLICATION_API ? <ApplicationList /> : <TrackList />} />
+          <Route path="/track/:id"              element={<TrackingDetails />} />
+          <Route path="/track/:id/compensation" element={USE_APPLICATION_API ? S(FinancialCasePage) : S(CompensationPage)} />
+          <Route path="/compensation/my" element={<ProtectedRoute requiredRoles={['citizen']}>{S(MyCompensationPage)}</ProtectedRoute>} />
+          <Route path="/grievances" element={S(GrievanceRegister)} />
+          <Route path="/grievances/track" element={S(GrievanceTracking)} />
+          <Route path="/grievances/detail/:reference" element={S(GrievanceDetail)} />
+          <Route path="/grievances/:appId" element={USE_APPLICATION_API ? S(GrievanceRegister) : S(GrievancePage)} />
+          <Route path="/dashboard/citizen" element={<ProtectedRoute requiredRoles={['citizen']}>{S(GrievanceRegister)}</ProtectedRoute>} />
           <Route path="/notifications"          element={S(NotificationsPage)} />
           <Route path="/reports"                element={S(ReportsPage)} />
 
           {/* ════════════════════════════════════════════
-              AUTHENTICATED ROUTES
-              Frontend guard only — TODO: enforce via backend JWT
+              DEMONSTRATION ROLE ROUTES
               ════════════════════════════════════════════ */}
           <Route path="/apply" element={
             <ProtectedRoute requiredRoles={['lrb','pia']}>
@@ -138,8 +189,8 @@ export default function App() {
             </ProtectedRoute>
           } />
           <Route path="/officer/cases/:id" element={
-            <ProtectedRoute requiredRoles={['lao','district','central','state','rr','policy','lrb','pia']}>
-              {S(CaseDetail)}
+            <ProtectedRoute requiredRoles={USE_APPLICATION_API ? WORKFLOW_REVIEW_ROLES : ['lao','district','central','state','rr','policy']}>
+              {USE_APPLICATION_API ? <ApplicationReport officer /> : S(CaseDetail)}
             </ProtectedRoute>
           } />
           <Route path="/early-warning" element={
@@ -148,13 +199,13 @@ export default function App() {
             </ProtectedRoute>
           } />
           <Route path="/field" element={
-            <ProtectedRoute requiredRoles={['lao','district']}>
-              {S(FieldWorks)}
+            <ProtectedRoute requiredRoles={USE_APPLICATION_API ? ['lao','district','rr','pia','state','lrb'] : ['lao','district']}>
+              {USE_APPLICATION_API ? S(PersistentFieldWorks) : S(FieldWorks)}
             </ProtectedRoute>
           } />
           <Route path="/officer" element={
-            <ProtectedRoute requiredRoles={['lao','district']}>
-              {S(OfficerDashboard)}
+            <ProtectedRoute requiredRoles={USE_APPLICATION_API ? WORKFLOW_REVIEW_ROLES : ['lao','district']}>
+              {USE_APPLICATION_API ? <ApplicationList officer titleKey="officerDashboard.title" /> : S(OfficerDashboard)}
             </ProtectedRoute>
           } />
           <Route path="/admin" element={
@@ -164,17 +215,20 @@ export default function App() {
           } />
 
           {/* ════════════════════════════════════════════
-              ROLE DASHBOARDS — authenticated
+              ROLE DASHBOARDS
               ════════════════════════════════════════════ */}
           <Route path="/dashboard" element={<DashboardRedirect />} />
-          <Route path="/dashboard/lrb"      element={<ProtectedRoute requiredRoles={['lrb']}>{S(LRBDashboard)}</ProtectedRoute>} />
-          <Route path="/dashboard/lao"      element={<ProtectedRoute requiredRoles={['lao']}>{S(LAODashboard)}</ProtectedRoute>} />
-          <Route path="/dashboard/district" element={<ProtectedRoute requiredRoles={['district']}>{S(DistrictDashboard)}</ProtectedRoute>} />
-          <Route path="/dashboard/state"    element={<ProtectedRoute requiredRoles={['state']}>{S(StateDashboard)}</ProtectedRoute>} />
-          <Route path="/dashboard/central"  element={<ProtectedRoute requiredRoles={['central']}>{S(CentralDashboard)}</ProtectedRoute>} />
-          <Route path="/dashboard/rr"       element={<ProtectedRoute requiredRoles={['rr']}>{S(RRDashboard)}</ProtectedRoute>} />
-          <Route path="/dashboard/pia"      element={<ProtectedRoute requiredRoles={['pia']}>{S(PIADashboard)}</ProtectedRoute>} />
-          <Route path="/dashboard/policy"   element={<ProtectedRoute requiredRoles={['policy']}>{S(PolicyDashboard)}</ProtectedRoute>} />
+          <Route path="/dashboard/lrb"      element={<ProtectedRoute requiredRoles={['lrb']}>{USE_APPLICATION_API ? <ApplicationList mine titleKey="lrbDashboard.title" /> : S(LRBDashboard)}</ProtectedRoute>} />
+          <Route path="/dashboard/lao"      element={<ProtectedRoute requiredRoles={['lao']}>{USE_APPLICATION_API ? <ApplicationList officer titleKey="laoDashboard.title" /> : S(LAODashboard)}</ProtectedRoute>} />
+          <Route path="/dashboard/district" element={<ProtectedRoute requiredRoles={['district']}>{USE_APPLICATION_API ? <ApplicationList officer titleKey="districtDashboard.title" /> : S(DistrictDashboard)}</ProtectedRoute>} />
+          <Route path="/dashboard/state"    element={<ProtectedRoute requiredRoles={['state']}>{S(StateDashboard)}{USE_APPLICATION_API && <ApplicationList officer embedded />}</ProtectedRoute>} />
+          <Route path="/dashboard/central"  element={<ProtectedRoute requiredRoles={['central']}>{S(CentralDashboard)}{USE_APPLICATION_API && <ApplicationList officer embedded />}</ProtectedRoute>} />
+          <Route path="/dashboard/rr"       element={<ProtectedRoute requiredRoles={['rr']}>{USE_APPLICATION_API ? <ApplicationList officer titleKey="rrDashboard.title" /> : S(RRDashboard)}</ProtectedRoute>} />
+          <Route path="/dashboard/pia"      element={<ProtectedRoute requiredRoles={['pia']}>{USE_APPLICATION_API ? <>
+            <ApplicationList mine titleKey="piaDashboard.title" />
+            <ApplicationList officer embedded />
+          </> : S(PIADashboard)}</ProtectedRoute>} />
+          <Route path="/dashboard/policy"   element={<ProtectedRoute requiredRoles={['policy']}>{S(PolicyDashboard)}{USE_APPLICATION_API && <ApplicationList officer embedded />}</ProtectedRoute>} />
 
           <Route path="*" element={<NotFound />} />
         </Route>

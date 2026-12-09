@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom';
-import { BRANDING } from '../../config/env';
+import { BRANDING, APP_NAME, USE_APPLICATION_API, WORKFLOW_REVIEW_ROLES } from '../../config/env';
 import { IMAGES } from '../../config/images';
+import { GRIEVANCE_OFFICER_ROLES } from '../../services/grievanceService';
 import { ROLE_DASHBOARD } from '../../mock/users';
+import { storeDemoUser } from '../../services/demoUserStorage';
 import { useLanguage } from '../i18n/LanguageProvider';
 import { IconSearch, IconLogOut, IconX, IconBell, IconGlobe } from '../ui/Icons';
 
 // Extra nav links per official stakeholder role (LARR Act)
 const APPLY_ROLES = ['lrb', 'pia'];        // agencies that submit acquisition proposals
+const OFFICER_ROLES = USE_APPLICATION_API ? WORKFLOW_REVIEW_ROLES : ['lao', 'district']; // officers who process cases
 const ADMIN_ROLES = ['central', 'policy']; // national-level analytics roles
 const EW_ROLES = ['lao', 'district', 'state', 'central', 'policy']; // roles that see Early Warning
 
@@ -19,6 +22,8 @@ const navLinkClass = ({ isActive }) =>
   }`;
 
 export default function Navbar({ user }) {
+  const grievanceLink = user?.role === 'citizen' ? '/dashboard/citizen'
+    : GRIEVANCE_OFFICER_ROLES.includes(user?.role) ? '/grievances' : '/grievances/track';
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -36,10 +41,8 @@ export default function Navbar({ user }) {
   };
 
   const handleLogout = () => {
-    sessionStorage.removeItem('user');
-    localStorage.removeItem('user');
+    storeDemoUser(null);
     setMobileOpen(false);
-    window.dispatchEvent(new Event('dhara:authchange'));
     navigate('/login');
   };
 
@@ -171,6 +174,7 @@ export default function Navbar({ user }) {
             <NavLink to="/track" className={navLinkClass}>{t('nav.track')}</NavLink>
             <NavLink to="/reports" className={navLinkClass}>{t('nav.reports')}</NavLink>
             <NavLink to="/notifications" className={navLinkClass}>{t('nav.notifications')}</NavLink>
+            {USE_APPLICATION_API && <NavLink to={grievanceLink} className={navLinkClass}>{t('nav.grievances')}</NavLink>}
             {user?.role && (
               <>
                 {ROLE_DASHBOARD[user.role] && (
@@ -218,6 +222,8 @@ export default function Navbar({ user }) {
             <NavLink to="/map" onClick={() => setMobileOpen(false)} className="text-white/85 hover:text-white py-2.5 px-3 rounded-lg hover:bg-white/10 text-sm font-semibold transition">{t('nav.map')}</NavLink>
             <NavLink to="/track" onClick={() => setMobileOpen(false)} className="text-white/85 hover:text-white py-2.5 px-3 rounded-lg hover:bg-white/10 text-sm font-semibold transition">{t('nav.track')}</NavLink>
             <NavLink to="/reports" onClick={() => setMobileOpen(false)} className="text-white/85 hover:text-white py-2.5 px-3 rounded-lg hover:bg-white/10 text-sm font-semibold transition">{t('nav.reports')}</NavLink>
+            {USE_APPLICATION_API && <NavLink to={grievanceLink} onClick={() => setMobileOpen(false)}
+              className="text-white/85 hover:text-white py-2.5 px-3 rounded-lg hover:bg-white/10 text-sm font-semibold">{t('nav.grievances')}</NavLink>}
             <NavLink to="/notifications" onClick={() => setMobileOpen(false)} className="text-white/85 hover:text-white py-2.5 px-3 rounded-lg hover:bg-white/10 text-sm font-semibold transition">{t('nav.notifications')}</NavLink>
             {user?.role && (
               <>

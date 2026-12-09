@@ -1,10 +1,12 @@
-import { useState, useId } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { STATES, DISTRICTS } from '../../mock/states';
-import { createApplication } from '../../services/applicationService';
-import { readAlignment } from '../../services/readAlignment';
-import { currentUser, defaultPIA, defaultLRB } from '../../services/workflow';
-import { saveFiles } from '../../services/attachments';
+import { USE_APPLICATION_API } from '../../config/env';
+import {
+  createApplication, getApplicationJurisdictions, getPersistentApplication,
+  saveApplicationDraft, submitApplicationDraft,
+} from '../../services/applicationService';
+import { generatePresetFromKMZ } from '../../mock/alignment';
 import Stepper from '../../components/stage/Stepper';
 import PageHeader from '../../components/ui/PageHeader';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
@@ -38,6 +40,12 @@ const DOC_FIELDS = [
 
 export default function ApplyAcquisition() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const draftId = USE_APPLICATION_API ? searchParams.get('draft') : null;
+  const [jurisdictions, setJurisdictions] = useState([]);
+  const [loading, setLoading] = useState(USE_APPLICATION_API);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const { t } = useLanguage();
   const user = currentUser();
   const [submitError,setSubmitError] = useState('');
@@ -51,6 +59,10 @@ export default function ApplyAcquisition() {
     projectType: 'highway',
     purpose: '',
     estimatedCost: '',
+    description: '',
+    applicantOrganization: '',
+    estimatedParcels: '',
+    estimatedFamilies: '',
     // Land Identification
     state: '',
     district: '',
@@ -58,6 +70,10 @@ export default function ApplyAcquisition() {
     village: '',
     khasraNo: '',
     areaAcres: '',
+    areaUnit: 'ACRES',
+    scheduledArea: false,
+    jurisdictionId: '',
+    version: null,
     // PIA & SIA
     piaContact: '',
     piaEmail: '',
@@ -68,6 +84,48 @@ export default function ApplyAcquisition() {
   });
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
+
+  useEffect(() => {
+    if (!USE_APPLICATION_API) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError('');
+    Promise.all([
+      getApplicationJurisdictions(controller.signal),
+      draftId ? getPersistentApplication(draftId, controller.signal) : null,
+    ]).then(([locations, draft]) => {
+      setJurisdictions(locations);
+      if (draft && draft.status !== 'DRAFT') {
+        setLoadError('applications.draftOnly');
+        return;
+      }
+      if (draft) {
+        const details = draft.details || {};
+        setForm({
+          ...Object.fromEntries(Object.entries(details).map(([key, value]) => [key, value ?? ''])),
+          projectType: details.projectType?.toLowerCase() || '',
+          areaAcres: details.proposedLandArea ?? '',
+          estimatedCost: details.estimatedProjectCost ?? '',
+          areaUnit: details.areaUnit || 'ACRES',
+          jurisdictionId: draft.jurisdictionPath.at(-1)?.id || '',
+          siaConducted: details.siaConducted ? 'yes' : 'no',
+          version: draft.version,
+        });
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoadError('applications.loadError');
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [draftId]);
+
+  const locations = new Map(jurisdictions.map((location) => [location.id, location]));
+  const locationLabel = (location) => {
+    const parent = locations.get(location.parentId);
+    return parent ? `${location.name} · ${parent.name}` : location.name;
+  };
+  const selectedLocation = locations.get(Number(form.jurisdictionId));
 
   // KMZ/KML alignment upload state: idle → validating → uploaded.
   const [align, setAlign] = useState({ status: 'idle', name: '', size: 0, error: '' });
@@ -92,27 +150,42 @@ export default function ApplyAcquisition() {
   };
 
   const valid = () => {
-    if (step === 0) return form.projectName.trim() && form.projectType && form.lrbOrg.trim() && Number(form.depositRequired) >= 0 && align.status !== 'validating';
-    if (step === 1) return form.state && form.district && form.khasraNo.trim() && Number(form.areaAcres) > 0;
-    if (step === 2) return form.piaOrg.trim() && form.piaContact.trim();
+    if (step === 0) return form.projectName && form.projectType;
+    if (step === 1) return (USE_APPLICATION_API ? selectedLocation : form.state && form.district) && form.khasraNo;
+    if (step === 2) return form.piaName && form.piaContact;
     return true;
   };
 
-  const handleSubmit = async () => {
+  const handleSave = async (submit) => {
     setSubmitting(true);
+    setSaveError('');
     try {
-      const docs = {};
-      for (const [group, files] of Object.entries(form.docs)) docs[group] = await saveFiles(files);
-      const newApp = await createApplication({...form, piaName:form.piaOrg, docs});
-      // With an alignment, auto-open the project's GIS view so the LRB
-      // immediately sees the corridor drawn over the map.
-      if (newApp.alignment) {
-        navigate(`/map?state=${newApp.state}&city=${newApp.districtCode}&align=${newApp.id}`);
+      let app;
+      if (!USE_APPLICATION_API || (submit && !draftId)) {
+        app = await createApplication(form);
       } else {
-        navigate(`/track/${newApp.id}`);
+        app = await saveApplicationDraft(form, draftId);
+        if (submit) {
+          setForm((current) => ({ ...current, version: app.version }));
+          app = await submitApplicationDraft(app.id);
+        }
       }
-    } catch (error) { setSubmitError(error.message); } finally { setSubmitting(false); }
+      if (app.alignment) {
+        navigate(`/map?state=${app.state}&city=${app.districtCode}&align=${app.id}`);
+      } else {
+        navigate(`/track/${app.caseNumber || app.id}`);
+      }
+    } catch (error) {
+      const problem = error.response?.data;
+      setSaveError([problem?.message || t('applications.editError'),
+        ...(problem?.fieldErrors || []).map(({ field, message }) => `${field}: ${message}`)].join(' '));
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  if (loading) return <p role="status" className="p-6 text-center">{t('common.loading')}</p>;
+  if (loadError) return <p role="alert" className="p-6 text-center text-red-700">{t(loadError)}</p>;
 
   return (
     <div className="min-h-[80vh] bg-slate-50">
@@ -146,9 +219,21 @@ export default function ApplyAcquisition() {
             <Field label={t('work.deposit')} type="number" value={form.depositRequired} onChange={set('depositRequired')} />
             <Field label={t('apply.step0.purpose')} value={form.purpose} onChange={set('purpose')} placeholder={t('apply.step0.purposePh')} />
             <Field label={t('apply.step0.cost')} value={form.estimatedCost} onChange={set('estimatedCost')} placeholder={t('apply.step0.costPh')} />
+            {USE_APPLICATION_API && <>
+              <Field label={t('applications.organization')} value={form.applicantOrganization} onChange={set('applicantOrganization')} />
+              <label className="block text-sm font-medium text-slate-700">
+                {t('applications.description')}
+                <textarea className="input-gov w-full mt-1" rows={3} value={form.description || ''} onChange={set('description')} />
+              </label>
+            </>}
 
             {/* KMZ/KML alignment upload (optional) */}
-            <div className="border border-slate-200 rounded-xl p-4">
+            {align.status === 'uploaded' && (
+              <p className="text-xs text-green-600 font-medium px-1">
+                ✓ {t('apply.alignment.autoFilled')}
+              </p>
+            )}
+            {!USE_APPLICATION_API && <div className="border border-slate-200 rounded-xl p-4">
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 {t('apply.step0.alignment')}
                 <span className="text-slate-400 font-normal"> · {t('apply.alignment.hint')}</span>
@@ -206,7 +291,7 @@ export default function ApplyAcquisition() {
                   )}
                 </>
               )}
-            </div>
+            </div>}
           </div>
         )}
 
@@ -215,11 +300,16 @@ export default function ApplyAcquisition() {
           <div className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900 mb-4">{t('apply.step1.heading')}</h2>
             <p className="text-sm text-slate-500 mb-2">{t('apply.step1.hint')}</p>
-            <div className="flex flex-wrap gap-4">
-              {[['scheduledArea','caseDetail.scheduledArea'],['urgency','gates.urgencyPath']].map(([key,label]) =>
-                <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={form[key]} onChange={e=>setForm(f=>({...f,[key]:e.target.checked}))} />{t(label)}</label>)}
-            </div>
-            <Field label={t('apply.step1.state')} value={form.state} onChange={e => setForm(f => ({...f,state:e.target.value,district:''}))}>
+            {USE_APPLICATION_API ? <>
+              <Field label={t('applications.chooseJurisdiction')} value={form.jurisdictionId} onChange={set('jurisdictionId')}>
+                <option value="">{t('applications.chooseJurisdiction')}</option>
+                {jurisdictions.filter(({ type }) => ['DISTRICT', 'TEHSIL', 'VILLAGE'].includes(type)).map((location) => (
+                  <option key={location.id} value={location.id}>{locationLabel(location)}</option>
+                ))}
+              </Field>
+              <Field label={t('apply.step1.village')} value={form.village} onChange={set('village')} />
+            </> : <>
+            <Field label={t('apply.step1.state')} value={form.state} onChange={set('state')}>
               <option value="">{t('apply.step1.selectState')}</option>
               {STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
             </Field>
@@ -233,10 +323,24 @@ export default function ApplyAcquisition() {
               <Field label={t('apply.step1.tehsil')} value={form.tehsil} onChange={set('tehsil')} placeholder={t('apply.step1.tehsilPh')} />
               <Field label={t('apply.step1.village')} value={form.village} onChange={set('village')} placeholder={t('apply.step1.villagePh')} />
             </div>
+            </>}
             <div className="grid grid-cols-2 gap-4">
               <Field label={t('apply.step1.khasra')} value={form.khasraNo} onChange={set('khasraNo')} placeholder={t('apply.step1.khasraPh')} />
-              <Field label={t('apply.step1.area')} value={form.areaAcres} onChange={set('areaAcres')} placeholder={t('apply.step1.areaPh')} />
+              <Field label={t(USE_APPLICATION_API ? 'caseDetail.landArea' : 'apply.step1.area')} value={form.areaAcres} onChange={set('areaAcres')} placeholder={t('apply.step1.areaPh')} />
             </div>
+            {USE_APPLICATION_API && <div className="grid grid-cols-2 gap-4">
+              <Field label={t('applications.areaUnit')} value={form.areaUnit} onChange={set('areaUnit')}>
+                <option value="ACRES">{t('common.unit.acres')}</option>
+                <option value="HECTARES">{t('applications.hectares')}</option>
+              </Field>
+              <Field label={t('applications.parcels')} value={form.estimatedParcels} onChange={set('estimatedParcels')} />
+              <Field label={t('applications.families')} value={form.estimatedFamilies} onChange={set('estimatedFamilies')} />
+            </div>}
+            {USE_APPLICATION_API && <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={Boolean(form.scheduledArea)}
+                onChange={(event) => setForm((current) => ({ ...current, scheduledArea: event.target.checked }))} />
+              {t('workflow.demoScheduledArea')}
+            </label>}
           </div>
         )}
 
@@ -268,6 +372,7 @@ export default function ApplyAcquisition() {
         {step === 3 && (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900 mb-4">{t('apply.step3.heading')}</h2>
+            {USE_APPLICATION_API ? <p className="text-sm text-slate-500">{t('documents.attachAfterSave')}</p> : <>
             <p className="text-sm text-slate-500">{t('apply.step3.hint')}</p>
             {DOC_FIELDS.map(([key, labelKey]) => (
               <div key={key} className="border border-dashed border-slate-300 rounded-lg p-4 hover:border-brand-400 transition">
@@ -284,6 +389,8 @@ export default function ApplyAcquisition() {
                 />
               </div>
             ))}
+            </>}
+
           </div>
         )}
 
@@ -301,14 +408,14 @@ export default function ApplyAcquisition() {
               <Row label={t('apply.step4.row.alignment')} value={form.alignmentFile ? form.alignmentFile.name : '—'} />
             </ReviewSection>
             <ReviewSection title={t('apply.step4.section.land')}>
-              {form.scheduledArea && <p>{t('caseDetail.scheduledArea')}</p>}
-              {form.urgency && <p>{t('gates.urgencyPath')}</p>}
-              <Row label={t('apply.step4.row.state')} value={form.state} />
-              <Row label={t('apply.step4.row.district')} value={form.district} />
-              <Row label={t('apply.step4.row.tehsil')} value={form.tehsil} />
+                            {USE_APPLICATION_API ? <Row label={t('applications.chooseJurisdiction')} value={selectedLocation && locationLabel(selectedLocation)} /> : <>
+                <Row label={t('apply.step4.row.state')} value={form.state} />
+                <Row label={t('apply.step4.row.district')} value={form.district} />
+                <Row label={t('apply.step4.row.tehsil')} value={form.tehsil} />
+              </>}
               <Row label={t('apply.step4.row.village')} value={form.village} />
               <Row label={t('apply.step4.row.khasra')} value={form.khasraNo} />
-              <Row label={t('apply.step4.row.area')} value={form.areaAcres ? `${form.areaAcres} ${t('common.unit.acres')}` : '—'} />
+              <Row label={t('apply.step4.row.area')} value={form.areaAcres ? `${form.areaAcres} ${t(form.areaUnit === 'HECTARES' ? 'applications.hectares' : 'common.unit.acres')}` : '—'} />
             </ReviewSection>
             <ReviewSection title={t('apply.step4.section.pia')}>
               <Row label={t('apply.step4.row.pia')} value={form.piaOrg} />
@@ -320,6 +427,7 @@ export default function ApplyAcquisition() {
           </div>
         )}
 
+        {saveError && <p role="alert" className="mt-4 text-sm text-red-700">{saveError}</p>}
         {/* Navigation Buttons */}
         <div className="flex items-center justify-between mt-8 pt-6 border-t border-slate-200">
           <button
@@ -330,6 +438,10 @@ export default function ApplyAcquisition() {
             ← {t('common.back')}
           </button>
 
+          {USE_APPLICATION_API && <button type="button" disabled={submitting} onClick={() => handleSave(false)}
+            className="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-200 text-navy disabled:opacity-50">
+            {t('applications.saveDraft')}
+          </button>}
           {step < STEPS.length - 1 ? (
             <button
               onClick={() => setStep((s) => s + 1)}
@@ -340,7 +452,7 @@ export default function ApplyAcquisition() {
             </button>
           ) : (
             <button
-              onClick={handleSubmit}
+              onClick={() => handleSave(true)}
               disabled={submitting}
               className="px-5 py-2 rounded-lg bg-green-600 text-white text-sm font-semibold hover:bg-green-700 disabled:opacity-50 transition"
             >

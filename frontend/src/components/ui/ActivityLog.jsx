@@ -1,14 +1,14 @@
 // Shared activity timeline — replaces the hardcoded TrackApplication block.
 import { useLanguage } from '../i18n/LanguageProvider';
 
-export default function ActivityLog({ entries = [] }) {
+export default function ActivityLog({ entries = [], title }) {
   const { t } = useLanguage();
 
   if (!entries.length) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-6">
         <h2 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
-          <span className="w-1 h-4 rounded-full bg-navy" /> {t('activityLog.title')}
+          <span className="w-1 h-4 rounded-full bg-navy" /> {title || t('activityLog.title')}
         </h2>
         <p className="text-sm text-slate-500">{t('activityLog.empty')}</p>
       </div>
@@ -18,7 +18,7 @@ export default function ActivityLog({ entries = [] }) {
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">
       <h2 className="text-sm font-bold text-slate-900 mb-5 flex items-center gap-2">
-        <span className="w-1 h-4 rounded-full bg-navy" /> {t('activityLog.title')}
+        <span className="w-1 h-4 rounded-full bg-navy" /> {title || t('activityLog.title')}
         <span className="ml-auto text-[11px] font-semibold text-slate-400">{t('activityLog.events', { n: entries.length })}</span>
       </h2>
       <div className="space-y-3">
