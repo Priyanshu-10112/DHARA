@@ -163,7 +163,7 @@ public class DemoFieldInitializer implements ApplicationRunner {
             task=service.act(task,new Action(0L,null),"start",officer);
             var inspection=inspection(task,parcel,officer,false,0,"Synthetic readiness checks for the dedicated field training parcel.");
             service.storeEvidence(inspection,"INSPECTION",image,"PHOTO","Synthetic illustration. No site visit is represented.",null,officer);
-            service.review(inspection,"INSPECTION","submit",new Action(0L,null),officer);
+            inspection=service.review(inspection,"INSPECTION","submit",new Action(0L,null),officer);
             service.review(inspection,"INSPECTION","verify",new Action(1L,"Verified the fictional readiness evidence."),supervisor);
             task=service.progress(task,new Progress(1L,100,"Synthetic training assessment"),officer);
             task=service.act(task,new Action(2L,null),"submit",officer);
