@@ -1,6 +1,9 @@
+import { currentUser } from './services/workflow';
 import { Suspense, lazy, useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Outlet, Navigate } from 'react-router-dom';
 import Navbar from './components/layout/Navbar';
+import CaseData from './components/layout/CaseData';
+import { USE_MOCK } from './config/env';
 import Footer from './components/layout/Footer';
 import ScrollToTop from './components/ScrollToTop';
 import { ToastProvider } from './components/ui/Toast';
@@ -53,7 +56,7 @@ const PolicyDashboard   = lazy(() => import('./pages/dashboards/PolicyDashboard'
 // TODO (Backend): Remove and replace with server-side JWT enforcement.
 // ---------------------------------------------------------------------------
 function ProtectedRoute({ children, requiredRoles }) {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   if (!user?.role) return <Navigate to="/login" replace />;
   if (requiredRoles && !requiredRoles.includes(user.role)) {
     return <Navigate to={ROLE_DASHBOARD[user.role] || '/'} replace />;
@@ -63,7 +66,7 @@ function ProtectedRoute({ children, requiredRoles }) {
 
 // /dashboard → redirect to the logged-in user's role dashboard
 function DashboardRedirect() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   return <Navigate to={ROLE_DASHBOARD[user?.role] || '/login'} replace />;
 }
 
@@ -78,11 +81,11 @@ function PageLoader() {
 const S = (C) => <Suspense fallback={<PageLoader />}><C /></Suspense>;
 
 function Layout() {
-  const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
+  const [user, setUser] = useState(() => currentUser());
 
   // Re-read user from localStorage whenever login/logout happens
   useEffect(() => {
-    const sync = () => setUser(JSON.parse(localStorage.getItem('user') || '{}'));
+    const sync = () => setUser(currentUser());
     window.addEventListener('dhara:authchange', sync);
     return () => window.removeEventListener('dhara:authchange', sync);
   }, []);
@@ -91,9 +94,9 @@ function Layout() {
     <div className="min-h-screen flex flex-col bg-slate-50">
       <Navbar user={user} />
       <main id="main" className="flex-1">
-        <Outlet />
+        {USE_MOCK ? <Outlet /> : <CaseData user={user}><Outlet /></CaseData>}
       </main>
-      <Footer />
+      <Footer role={user.role} />
       <ChatbotWidget />
     </div>
   );
@@ -135,7 +138,7 @@ export default function App() {
             </ProtectedRoute>
           } />
           <Route path="/officer/cases/:id" element={
-            <ProtectedRoute requiredRoles={['lao','district','central','state','rr','policy']}>
+            <ProtectedRoute requiredRoles={['lao','district','central','state','rr','policy','lrb','pia']}>
               {S(CaseDetail)}
             </ProtectedRoute>
           } />

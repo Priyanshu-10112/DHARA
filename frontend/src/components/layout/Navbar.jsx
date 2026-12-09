@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom';
-import { BRANDING, APP_NAME } from '../../config/env';
+import { BRANDING } from '../../config/env';
 import { IMAGES } from '../../config/images';
 import { ROLE_DASHBOARD } from '../../mock/users';
 import { useLanguage } from '../i18n/LanguageProvider';
@@ -8,7 +8,6 @@ import { IconSearch, IconLogOut, IconX, IconBell, IconGlobe } from '../ui/Icons'
 
 // Extra nav links per official stakeholder role (LARR Act)
 const APPLY_ROLES = ['lrb', 'pia'];        // agencies that submit acquisition proposals
-const OFFICER_ROLES = ['lao', 'district']; // officers who process cases
 const ADMIN_ROLES = ['central', 'policy']; // national-level analytics roles
 const EW_ROLES = ['lao', 'district', 'state', 'central', 'policy']; // roles that see Early Warning
 
@@ -21,16 +20,9 @@ const navLinkClass = ({ isActive }) =>
 
 export default function Navbar({ user }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [q, setQ] = useState('');
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { t, lang, toggle } = useLanguage();
-
-  // Pre-fill search bar from URL ?q= param (e.g. when navigating back from /track?q=...)
-  useEffect(() => {
-    const urlQ = searchParams.get('q');
-    if (urlQ) setQ(urlQ);
-  }, [searchParams]);
 
   const today = new Date().toLocaleDateString('en-IN', {
     weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
@@ -38,11 +30,13 @@ export default function Navbar({ user }) {
 
   const handleSearch = (e) => {
     e.preventDefault();
+    const q = String(new FormData(e.currentTarget).get('q') || '');
     navigate(q.trim() ? `/track?q=${encodeURIComponent(q.trim())}` : '/track');
-    setQ('');
+
   };
 
   const handleLogout = () => {
+    sessionStorage.removeItem('user');
     localStorage.removeItem('user');
     setMobileOpen(false);
     window.dispatchEvent(new Event('dhara:authchange'));
@@ -185,9 +179,7 @@ export default function Navbar({ user }) {
                 {APPLY_ROLES.includes(user.role) && (
                   <NavLink to="/apply" className={navLinkClass}>{t('nav.apply')}</NavLink>
                 )}
-                {OFFICER_ROLES.includes(user.role) && (
-                  <NavLink to="/officer" className={navLinkClass}>{t('nav.officerPanel')}</NavLink>
-                )}
+
                 {ADMIN_ROLES.includes(user.role) && (
                   <NavLink to="/admin" className={navLinkClass}>{t('nav.adminPanel')}</NavLink>
                 )}
@@ -205,8 +197,8 @@ export default function Navbar({ user }) {
               <div className="flex items-center bg-white/10 rounded-md px-2.5 h-8 focus-within:bg-white/15 transition">
                 <IconSearch size={14} className="text-white/50 shrink-0" />
                 <input
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
+                  key={searchParams.get('q') || ''} name="q" defaultValue={searchParams.get('q') || ''}
+
                   type="text"
                   placeholder={t('common.searchPlaceholder')}
                   className="w-32 lg:w-44 bg-transparent text-white placeholder-white/40 text-xs outline-none ml-2"
@@ -235,9 +227,7 @@ export default function Navbar({ user }) {
                 {APPLY_ROLES.includes(user.role) && (
                   <NavLink to="/apply" onClick={() => setMobileOpen(false)} className="text-white/85 hover:text-white py-2.5 px-3 rounded-lg hover:bg-white/10 text-sm font-semibold transition">{t('nav.apply')}</NavLink>
                 )}
-                {OFFICER_ROLES.includes(user.role) && (
-                  <NavLink to="/officer" onClick={() => setMobileOpen(false)} className="text-white/85 hover:text-white py-2.5 px-3 rounded-lg hover:bg-white/10 text-sm font-semibold transition">{t('nav.officerPanel')}</NavLink>
-                )}
+
                 {ADMIN_ROLES.includes(user.role) && (
                   <NavLink to="/admin" onClick={() => setMobileOpen(false)} className="text-white/85 hover:text-white py-2.5 px-3 rounded-lg hover:bg-white/10 text-sm font-semibold transition">{t('nav.adminPanel')}</NavLink>
                 )}

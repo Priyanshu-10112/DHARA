@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import PageHeader from '../../components/ui/PageHeader';
 import {
   ResponsiveContainer,
@@ -15,7 +14,8 @@ import {
   Pie,
   Cell,
 } from 'recharts';
-import { MOCK_APPLICATIONS } from '../../mock/applications';
+import { useCases } from '../../services/useCases';
+import { useMemo } from 'react';
 import { MOCK_USERS } from '../../mock/users';
 import {
   buildStageFunnel,
@@ -26,10 +26,7 @@ import {
 } from '../../mock/adminMetrics';
 import KpiCard from '../../components/ui/KpiCard';
 import SectionHeader from '../../components/ui/SectionHeader';
-import {
-  IconBarChart, IconCheckCircle, IconRefresh, IconClock,
-  IconMap, IconUser, IconActivity, IconSatellite,
-} from '../../components/ui/Icons';
+import { IconBarChart, IconCheckCircle, IconRefresh, IconClock, IconMap, IconUser } from '../../components/ui/Icons';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
 /* All datasets below are derived live from MOCK_APPLICATIONS (mock/adminMetrics.js). */
@@ -37,24 +34,24 @@ const PIE_COLORS = ['#1e3a8a', '#f59e0b', '#16a34a', '#0ea5e9', '#7c3aed'];
 
 export default function AdminDashboard() {
   const { t } = useLanguage();
-  const [stats] = useState(() => {
-    const apps = MOCK_APPLICATIONS;
+  const apps = useCases();
+  const stats = useMemo(() => {
     const elapsedDays = apps.map((a) => (new Date(a.updatedAt) - new Date(a.appliedAt)) / 86400000);
     return {
       total: apps.length,
-      completed: apps.filter((a) => a.stageIndex >= 10).length,
-      inProgress: apps.filter((a) => a.stageIndex < 10).length,
+      completed: apps.filter((a) => a.closedAt).length,
+      inProgress: apps.filter((a) => !a.closedAt && a.currentStage !== 'rejected').length,
       avgDays: elapsedDays.length ? (elapsedDays.reduce((s, d) => s + d, 0) / elapsedDays.length).toFixed(1) : 0,
       states: new Set(apps.map((a) => a.state)).size,
       officers: MOCK_USERS.filter((u) => ['lao', 'district'].includes(u.role)).length,
     };
-  });
+  }, [apps]);
 
-  const volumeData = buildVolumeData();
-  const stageFunnel = buildStageFunnel();
-  const collectorWorkload = buildCollectorWorkload();
-  const projectTypeMix = buildProjectTypeMix().map((p) => ({ ...p, name: t(`projectType.${p.name.toLowerCase()}`) }));
-  const stateBreakdown = buildStateBreakdown();
+  const volumeData = buildVolumeData(apps);
+  const stageFunnel = buildStageFunnel(apps);
+  const collectorWorkload = buildCollectorWorkload(apps);
+  const projectTypeMix = buildProjectTypeMix(apps).map((p) => ({ ...p, name: t(`projectType.${p.name.toLowerCase()}`) }));
+  const stateBreakdown = buildStateBreakdown(apps);
 
   return (
     <div className="min-h-[80vh] bg-slate-50">
@@ -74,8 +71,6 @@ export default function AdminDashboard() {
           <KpiCard label={t('adminDashboard.kpi.avgDays')} value={stats.avgDays || 0} icon={<IconClock size={18} />} tone="purple" />
           <KpiCard label={t('adminDashboard.kpi.states')} value={stats.states || 0} icon={<IconMap size={18} />} tone="blue" />
           <KpiCard label={t('adminDashboard.kpi.officers')} value={stats.officers || 0} icon={<IconUser size={18} />} tone="red" />
-          <KpiCard label={t('adminDashboard.kpi.uptime')} value="99.9%" icon={<IconActivity size={18} />} tone="green" />
-          <KpiCard label={t('adminDashboard.kpi.apiCalls')} value="12.4K" icon={<IconSatellite size={18} />} tone="blue" />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">

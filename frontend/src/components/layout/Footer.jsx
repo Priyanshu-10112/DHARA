@@ -1,30 +1,20 @@
 import { Link } from 'react-router-dom';
-import { BRANDING, APP_NAME } from '../../config/env';
+import { BRANDING } from '../../config/env';
 import { IMAGES } from '../../config/images';
 import { useLanguage } from '../i18n/LanguageProvider';
 
-const statePortals = [
-  { label: 'MP Bhulekh', href: 'https://mpbhulekh.gov.in/' },
-  { label: 'Bhoomi (KA)', href: 'https://bhoomi.karnataka.gov.in/' },
-  { label: 'Dharani (AP/TG)', href: 'https://dharani.telangana.gov.in/' },
-  { label: 'Digital Satbara (MH)', href: 'https://mahabhulekh.maharashtra.gov.in/' },
-  { label: 'Apna Khata (RJ)', href: 'https://apnakhata.rajasthan.gov.in/' },
-  { label: 'UP Bhulekh', href: 'https://upbhulekh.gov.in/' },
-  { label: 'Patta Chitta (TN)', href: 'https://eservices.tn.gov.in/' },
-  { label: 'DILRMP', href: 'https://dilrmp.gov.in/' },
-];
 
-export default function Footer() {
+export default function Footer({ role }) {
   const { t, lang } = useLanguage();
 
   const footerLinkGroups = [
     {
       titleKey: 'footer.quickLinks',
       links: [
-        { labelKey: 'footer.submitProposal', to: '/apply' },
+        { labelKey: 'footer.submitProposal', to: '/apply', roles: ['lrb','pia'] },
         { labelKey: 'footer.trackAcquisition', to: '/track' },
         { labelKey: 'footer.interactiveMap', to: '/map' },
-        { labelKey: 'footer.fieldVerification', to: '/field' },
+        { labelKey: 'footer.fieldVerification', to: '/field', roles: ['lao','district'] },
         { labelKey: 'footer.reportsAnalytics', to: '/reports' },
         { labelKey: 'footer.notificationsGazette', to: '/notifications' },
       ],
@@ -52,7 +42,7 @@ export default function Footer() {
         { labelKey: 'footer.helpCenter', to: '/help' },
         { labelKey: 'footer.contactUs', to: '/contact' },
         { labelKey: 'footer.aboutPortal', to: '/about' },
-        { labelKey: 'footer.earlyWarning', to: '/early-warning' },
+        { labelKey: 'footer.earlyWarning', to: '/early-warning', roles: ['lao','district','state','central','policy'] },
       ],
     },
   ];
@@ -100,7 +90,7 @@ export default function Footer() {
                 {t(group.titleKey)}
               </h4>
               <ul className="space-y-2.5">
-                {group.links.map((link) => (
+                {group.links.filter(link => !link.roles || link.roles.includes(role)).map((link) => (
                   <li key={link.labelKey || link.label}>
                     {link.href ? (
                       <a
@@ -127,7 +117,7 @@ export default function Footer() {
       {/* Disclaimer bar */}
       <div className="border-t border-white/10 bg-navy/40">
         <div className="px-4 sm:px-6 lg:px-8 py-4 text-[11px] text-white/40 leading-relaxed">
-          <p>{t('footer.disclaimer', { tag: 'SIH26016' })}</p>
+          <p>{t('footer.recordCopies')}</p>
         </div>
       </div>
 

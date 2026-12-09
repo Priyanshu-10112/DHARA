@@ -29,17 +29,18 @@ export function projectForDistrict(stateCode, districtCode) {
  * Acquisition + freeze status for a project, derived from its stage.
  *  - Proposed      stage < 3 (before preliminary notification s.11)
  *  - Under Process stage 3..9 (notified / in acquisition)
- *  - Acquired      stage >= 10 (possession taken s.38)
+ *  - Acquired      possession handover acknowledged
  * freeze: true once the preliminary notification (s.11(4)) applies (stage >= 3).
  * Reads the LIVE in-session store so the demo project (which is not in the
  * static seed) reflects the stage officers already advanced it to.
  */
-export function projectStatus(projectId) {
-  const app = getAllLiveApps().find((a) => a.id === projectId);
+export function projectStatus(projectId, apps = getAllLiveApps()) {
+  const app = apps.find((a) => a.id === projectId);
   if (!app) return { status: 'Proposed', freeze: false };
+  if (app.currentStage === 'rejected') return { status: 'Rejected', freeze: false, stageIndex: app.stageIndex };
   const s = app.stageIndex;
   return {
-    status: s >= 10 ? 'Acquired' : s >= 3 ? 'Under Process' : 'Proposed',
+    status: app.closedAt ? 'Acquired' : s >= 3 ? 'Under Process' : 'Proposed',
     freeze: s >= 3,
     stageIndex: s,
   };

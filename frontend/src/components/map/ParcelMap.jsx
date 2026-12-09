@@ -142,14 +142,13 @@ export default function ParcelMap({
   const markersRef = useRef([]); // HTML khasra-number markers
   // Keep the latest props + focus in refs so load handlers don't go stale.
   const propsRef = useRef({ onSelect, onHover, selectedId, alignmentProjectId });
-  propsRef.current = { onSelect, onHover, selectedId, alignmentProjectId };
   const focusRef = useRef(focus);
-  focusRef.current = focus;
-  // Live alignment corridor info, read by applyFocus when it applies city parcels.
   const alignmentRef = useRef(null);
-  alignmentRef.current = alignment
-    ? { geometry: alignment, projectId: alignmentProjectId, projectName: alignmentLabel }
-    : null;
+  useEffect(() => {
+    propsRef.current = { onSelect, onHover, selectedId, alignmentProjectId };
+    focusRef.current = focus;
+    alignmentRef.current = alignment ? { geometry: alignment, projectId: alignmentProjectId, projectName: alignmentLabel } : null;
+  }, [onSelect,onHover,selectedId,alignmentProjectId,focus,alignment,alignmentLabel]);
 
   // Swap the HTML khasra labels for a given feature set. Pure DOM — no
   // glyph PBF, so immune to the "Unimplemented type: 4" render crash.
@@ -275,6 +274,7 @@ export default function ParcelMap({
 
         // Boot on the current drill-down level (default: India)
         applyFocus(map, focusRef.current, (features) => placeMarkers(map, features), alignmentRef);
+        applyAlignment(map, alignmentRef.current?.geometry);
       } catch (err) {
         console.error('[ParcelMap] Error setting up parcels:', err?.message || err);
       }
@@ -337,23 +337,7 @@ export default function ParcelMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
-    const src = map.getSource('alignment-source');
-    if (!src) return;
-
-    if (alignment) {
-      const fc = { type: 'FeatureCollection', features: [alignment] };
-      src.setData(fc);
-      for (const id of ['alignment-casing', 'alignment-line']) {
-        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible');
-      }
-      const bounds = alignmentBounds(alignment);
-      if (bounds) map.fitBounds(bounds, { padding: 90, essential: true });
-    } else {
-      src.setData(EMPTY_FC);
-      for (const id of ['alignment-casing', 'alignment-line']) {
-        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
-      }
-    }
+    applyAlignment(map, alignment);
   }, [alignment]);
 
   return (
@@ -380,4 +364,23 @@ function applyHighlight(map, selectedId, projectId) {
       STATUS_COLOR.Clear,
     ],
   ]);
+}
+function applyAlignment(map, alignment) {
+  const src = map.getSource('alignment-source');
+  if (!src) return;
+
+  if (alignment) {
+    const fc = { type: 'FeatureCollection', features: [alignment] };
+    src.setData(fc);
+    for (const id of ['alignment-casing', 'alignment-line']) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible');
+    }
+    const bounds = alignmentBounds(alignment);
+    if (bounds) map.fitBounds(bounds, { padding: 90, essential: true });
+  } else {
+    src.setData(EMPTY_FC);
+    for (const id of ['alignment-casing', 'alignment-line']) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+    }
+  }
 }

@@ -60,7 +60,7 @@ export function generateCityParcels(center, { rows = 4, cols = 5, d = 0.006, sta
         properties: bindProjectTag({
           id: idx,
           khasra: String(100 + idx),
-          owner: `Demo Owner ${idx}`,
+          owner: `Landholder ${idx}`,
           areaAcres: (0.6 + (idx % 5) * 0.3).toFixed(2),
           status: idx % 4 === 0 ? 'Disputed' : idx % 3 === 0 ? 'Pending' : 'Clear',
           ulpin: `29ABCD${String(idx).padStart(11, '0')}`,

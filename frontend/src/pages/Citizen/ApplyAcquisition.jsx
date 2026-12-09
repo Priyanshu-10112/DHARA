@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { STATES, DISTRICTS } from '../../mock/states';
 import { createApplication } from '../../services/applicationService';
-import { generatePresetFromKMZ } from '../../mock/alignment';
+import { readAlignment } from '../../services/readAlignment';
+import { currentUser, defaultPIA, defaultLRB } from '../../services/workflow';
+import { saveFiles } from '../../services/attachments';
 import Stepper from '../../components/stage/Stepper';
 import PageHeader from '../../components/ui/PageHeader';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
@@ -37,11 +39,15 @@ const DOC_FIELDS = [
 export default function ApplyAcquisition() {
   const navigate = useNavigate();
   const { t } = useLanguage();
+  const user = currentUser();
+  const [submitError,setSubmitError] = useState('');
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     // Project Details
     projectName: '',
+    lrbOrg: user.role === 'lrb' ? user.org : defaultLRB,
+    piaOrg: user.role === 'pia' ? user.org : defaultPIA, depositRequired: '',
     projectType: 'highway',
     purpose: '',
     estimatedCost: '',
@@ -53,13 +59,12 @@ export default function ApplyAcquisition() {
     khasraNo: '',
     areaAcres: '',
     // PIA & SIA
-    piaName: '',
     piaContact: '',
     piaEmail: '',
     siaConducted: 'no',
     publicHearingDate: '',
     // Documents
-    docs: [],
+    scheduledArea: false, urgency: false, docs: {},
   });
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
@@ -67,26 +72,18 @@ export default function ApplyAcquisition() {
   // KMZ/KML alignment upload state: idle → validating → uploaded.
   const [align, setAlign] = useState({ status: 'idle', name: '', size: 0, error: '' });
 
-  const handleAlignment = (e) => {
+  const handleAlignment = async e => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const ext = file.name.split('.').pop().toLowerCase();
-    if (!['kmz', 'kml'].includes(ext)) {
-      setAlign({ status: 'idle', name: '', size: 0, error: t('apply.alignment.wrongType') });
-      return;
+    setAlign({status:'validating',name:file.name,size:file.size,error:''});
+    try {
+      const geometry = await readAlignment(file);
+      setForm(f => ({...f, alignmentFile:{name:file.name,size:file.size,geometry}}));
+      setAlign({status:'uploaded',name:file.name,size:file.size,error:''});
+    } catch (error) {
+      setForm(f => ({...f, alignmentFile:null}));
+      setAlign({status:'idle',name:'',size:0,error:error.message});
     }
-    setAlign({ status: 'validating', name: file.name, size: file.size, error: '' });
-    // Simulate a short upload then auto-fill the entire form from the KMZ.
-    setTimeout(() => {
-      const preset = generatePresetFromKMZ({ name: file.name, size: file.size });
-      setAlign({ status: 'uploaded', name: file.name, size: file.size, error: '' });
-      setForm((f) => ({
-        ...f,
-        ...preset,
-        alignmentFile: { name: file.name, size: file.size },
-        docs: f.docs, // keep any docs already uploaded
-      }));
-    }, 900);
   };
 
   const removeAlignment = () => {
@@ -95,22 +92,26 @@ export default function ApplyAcquisition() {
   };
 
   const valid = () => {
-    if (step === 0) return form.projectName && form.projectType;
-    if (step === 1) return form.state && form.district && form.khasraNo;
-    if (step === 2) return form.piaName && form.piaContact;
+    if (step === 0) return form.projectName.trim() && form.projectType && form.lrbOrg.trim() && Number(form.depositRequired) >= 0 && align.status !== 'validating';
+    if (step === 1) return form.state && form.district && form.khasraNo.trim() && Number(form.areaAcres) > 0;
+    if (step === 2) return form.piaOrg.trim() && form.piaContact.trim();
     return true;
   };
 
   const handleSubmit = async () => {
     setSubmitting(true);
-    const newApp = await createApplication(form);
-    // With an alignment, auto-open the project's GIS view so the LRB
-    // immediately sees the corridor drawn over the map.
-    if (newApp.alignment) {
-      navigate(`/map?state=${newApp.state}&city=${newApp.districtCode}&align=${newApp.id}`);
-    } else {
-      navigate(`/track/${newApp.id}`);
-    }
+    try {
+      const docs = {};
+      for (const [group, files] of Object.entries(form.docs)) docs[group] = await saveFiles(files);
+      const newApp = await createApplication({...form, piaName:form.piaOrg, docs});
+      // With an alignment, auto-open the project's GIS view so the LRB
+      // immediately sees the corridor drawn over the map.
+      if (newApp.alignment) {
+        navigate(`/map?state=${newApp.state}&city=${newApp.districtCode}&align=${newApp.id}`);
+      } else {
+        navigate(`/track/${newApp.id}`);
+      }
+    } catch (error) { setSubmitError(error.message); } finally { setSubmitting(false); }
   };
 
   return (
@@ -122,7 +123,7 @@ export default function ApplyAcquisition() {
       />
 
       <div className="p-6 max-w-4xl mx-auto">
-      <Stepper steps={STEPS.map((s) => t(s.labelKey))} current={step} />
+      <p role="alert" className="text-red-700">{submitError}</p><Stepper steps={STEPS.map((s) => t(s.labelKey))} current={step} />
 
       <div className="bg-white rounded-xl border border-slate-200 p-6 mt-6">
         {/* Step 0: Project Details */}
@@ -141,15 +142,12 @@ export default function ApplyAcquisition() {
                 ))}
               </div>
             </div>
+            <Field label={t('work.lrb')} value={form.lrbOrg} disabled={user.role === 'lrb'} onChange={set('lrbOrg')} />
+            <Field label={t('work.deposit')} type="number" value={form.depositRequired} onChange={set('depositRequired')} />
             <Field label={t('apply.step0.purpose')} value={form.purpose} onChange={set('purpose')} placeholder={t('apply.step0.purposePh')} />
             <Field label={t('apply.step0.cost')} value={form.estimatedCost} onChange={set('estimatedCost')} placeholder={t('apply.step0.costPh')} />
 
             {/* KMZ/KML alignment upload (optional) */}
-            {align.status === 'uploaded' && (
-              <p className="text-xs text-green-600 font-medium px-1">
-                ✓ {t('apply.alignment.autoFilled')}
-              </p>
-            )}
             <div className="border border-slate-200 rounded-xl p-4">
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 {t('apply.step0.alignment')}
@@ -184,7 +182,7 @@ export default function ApplyAcquisition() {
                   >
                     <input
                       type="file"
-                      accept=".kmz,.kml"
+                      disabled={align.status === 'validating'} accept=".kmz,.kml"
                       className="sr-only"
                       onChange={handleAlignment}
                       key={align.status + align.name}
@@ -217,7 +215,11 @@ export default function ApplyAcquisition() {
           <div className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900 mb-4">{t('apply.step1.heading')}</h2>
             <p className="text-sm text-slate-500 mb-2">{t('apply.step1.hint')}</p>
-            <Field label={t('apply.step1.state')} value={form.state} onChange={set('state')}>
+            <div className="flex flex-wrap gap-4">
+              {[['scheduledArea','caseDetail.scheduledArea'],['urgency','gates.urgencyPath']].map(([key,label]) =>
+                <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={form[key]} onChange={e=>setForm(f=>({...f,[key]:e.target.checked}))} />{t(label)}</label>)}
+            </div>
+            <Field label={t('apply.step1.state')} value={form.state} onChange={e => setForm(f => ({...f,state:e.target.value,district:''}))}>
               <option value="">{t('apply.step1.selectState')}</option>
               {STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
             </Field>
@@ -242,7 +244,7 @@ export default function ApplyAcquisition() {
         {step === 2 && (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900 mb-4">{t('apply.step2.heading')}</h2>
-            <Field label={t('apply.step2.pia')} value={form.piaName} onChange={set('piaName')} placeholder={t('apply.step2.piaPh')} />
+            <Field label={t('apply.step2.pia')} value={form.piaOrg} disabled={user.role === 'pia'} onChange={set('piaOrg')} placeholder={t('apply.step2.piaPh')} />
             <div className="grid grid-cols-2 gap-4">
               <Field label={t('apply.step2.contact')} value={form.piaContact} onChange={set('piaContact')} placeholder={t('apply.step2.contactPh')} />
               <Field label={t('apply.step2.email')} value={form.piaEmail} onChange={set('piaEmail')} placeholder={t('apply.step2.emailPh')} type="email" />
@@ -290,6 +292,8 @@ export default function ApplyAcquisition() {
           <div className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900 mb-4">{t('apply.step4.heading')}</h2>
             <ReviewSection title={t('apply.step4.section.project')}>
+              <Row label={t('work.lrb')} value={form.lrbOrg} />
+              <Row label={t('work.deposit')} value={form.depositRequired || '0'} />
               <Row label={t('apply.step4.row.projectName')} value={form.projectName} />
               <Row label={t('apply.step4.row.projectType')} value={form.projectType?.replace(/_/g, ' ')} />
               <Row label={t('apply.step4.row.purpose')} value={form.purpose} />
@@ -297,6 +301,8 @@ export default function ApplyAcquisition() {
               <Row label={t('apply.step4.row.alignment')} value={form.alignmentFile ? form.alignmentFile.name : '—'} />
             </ReviewSection>
             <ReviewSection title={t('apply.step4.section.land')}>
+              {form.scheduledArea && <p>{t('caseDetail.scheduledArea')}</p>}
+              {form.urgency && <p>{t('gates.urgencyPath')}</p>}
               <Row label={t('apply.step4.row.state')} value={form.state} />
               <Row label={t('apply.step4.row.district')} value={form.district} />
               <Row label={t('apply.step4.row.tehsil')} value={form.tehsil} />
@@ -305,7 +311,7 @@ export default function ApplyAcquisition() {
               <Row label={t('apply.step4.row.area')} value={form.areaAcres ? `${form.areaAcres} ${t('common.unit.acres')}` : '—'} />
             </ReviewSection>
             <ReviewSection title={t('apply.step4.section.pia')}>
-              <Row label={t('apply.step4.row.pia')} value={form.piaName} />
+              <Row label={t('apply.step4.row.pia')} value={form.piaOrg} />
               <Row label={t('apply.step4.row.contact')} value={form.piaContact} />
               <Row label={t('apply.step4.row.email')} value={form.piaEmail} />
               <Row label={t('apply.step4.row.sia')} value={form.siaConducted === 'yes' ? t('apply.step4.row.siaYes') : t('apply.step4.row.siaNo')} />
@@ -348,12 +354,13 @@ export default function ApplyAcquisition() {
   );
 }
 
-function Field({ label, value, onChange, type = 'text', placeholder = '', children }) {
+function Field({ label, value, onChange, type = 'text', placeholder = '', children, disabled = false }) {
+  const id = useId();
   if (children) {
     return (
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
-        <select value={value} onChange={onChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
+        <label htmlFor={id} className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
+        <select id={id} value={value} onChange={onChange} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
           {children}
         </select>
       </div>
@@ -361,9 +368,9 @@ function Field({ label, value, onChange, type = 'text', placeholder = '', childr
   }
   return (
     <div>
-      <label className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
+      <label htmlFor={id} className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
       <input
-        type={type}
+        id={id} disabled={disabled} type={type}
         value={value}
         onChange={onChange}
         placeholder={placeholder}

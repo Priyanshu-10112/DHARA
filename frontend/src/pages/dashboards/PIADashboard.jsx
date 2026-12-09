@@ -1,29 +1,29 @@
+import { progressPercent, readyForHandover } from '../../services/workflow';
+import { useCases } from '../../services/useCases';
+import CaseQueue from '../../components/stage/CaseQueue';
+import { currentUser } from '../../services/workflow';
 /**
  * PIA Dashboard — Project Implementing Agency
  * Apne projects ke liye land availability, acquisition progress, possession readiness.
  */
 import { Link } from 'react-router-dom';
-import { MOCK_STAGES } from '../../mock/stages';
-import { getAllLiveApps } from '../../services/applicationService';
 import KpiCard from '../../components/ui/KpiCard';
 import SectionHeader from '../../components/ui/SectionHeader';
 import PageHeader from '../../components/ui/PageHeader';
 import { IconSend, IconRefresh, IconCheckCircle, IconLayers, IconPlus } from '../../components/ui/Icons';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
-const POSSESSION_STATUS = [
-  { id: 'proj-a1b2c3d4e5f6', area: 42.5, ready: 0,    acquired: 8.2,  total: 42.5  },
-  { id: 'proj-b2c3d4e5f6a1', area: 18.2, ready: 0,    acquired: 5.1,  total: 18.2  },
-  { id: 'proj-e5f6a1b2c3d4', area: 320,  ready: 320,  acquired: 320,  total: 320   },
-];
+
 
 export default function PIADashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const { t } = useLanguage();
   // PIA sees their own submitted projects (live, includes any demo project created this session)
-  const myProjects = getAllLiveApps();
+  const myProjects = useCases();
+  const possession = myProjects.map(app => ({id: app.id, total: app.landAreaAcres,
+    ready: app.closedAt ? app.landAreaAcres : 0, acquired: app.closedAt ? app.landAreaAcres : 0}));
 
-  const readyForPossession = POSSESSION_STATUS.filter(p => p.ready === p.total).length;
+  const readyForPossession = myProjects.filter(readyForHandover).length;
 
   return (
     <div className="min-h-[80vh] bg-slate-50">
@@ -41,10 +41,11 @@ export default function PIADashboard() {
 
       <div className="px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
+        <CaseQueue />
         {/* KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <KpiCard label={t('piaDashboard.kpi.proposals')} value={myProjects.length} icon={<IconSend size={18} />} tone="navy" />
-          <KpiCard label={t('piaDashboard.kpi.underProcess')} value={myProjects.filter(p => p.stageIndex < 10).length} icon={<IconRefresh size={18} />} tone="amber" />
+          <KpiCard label={t('piaDashboard.kpi.underProcess')} value={myProjects.filter(p => !p.closedAt && p.currentStage !== 'rejected').length} icon={<IconRefresh size={18} />} tone="amber" />
           <KpiCard label={t('piaDashboard.kpi.readyForPossession')} value={readyForPossession} icon={<IconCheckCircle size={18} />} tone="green" />
           <KpiCard label={t('piaDashboard.kpi.totalLandNeeded')} value={`${myProjects.reduce((s, p) => s + p.landAreaAcres, 0).toFixed(0)} ac`} icon={<IconLayers size={18} />} tone="purple" />
         </div>
@@ -80,20 +81,20 @@ export default function PIADashboard() {
                     <td className="px-5 py-3 text-xs text-slate-600">{p.district}</td>
                     <td className="px-5 py-3 text-xs text-slate-600">{p.landAreaAcres}</td>
                     <td className="px-5 py-3">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${p.stageIndex >= 10 ? 'bg-green/10 text-green' : 'bg-blue-50 text-blue-700'}`}>
-                        {t(`track.stage.${p.stageIndex + 1}`)}
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${p.closedAt ? 'bg-green/10 text-green' : 'bg-blue-50 text-blue-700'}`}>
+                        {p.closedAt ? t('common.completed') : p.currentStage === 'rejected' ? t('work.rejected') : t(`track.stage.${p.stageIndex + 1}`)}
                       </span>
                     </td>
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-2">
                         <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div className="h-full bg-gradient-to-r from-navy to-green rounded-full" style={{ width: `${((p.stageIndex + 1) / 11) * 100}%` }} />
+                          <div className="h-full bg-gradient-to-r from-navy to-green rounded-full" style={{ width: `${progressPercent(p)}%` }} />
                         </div>
                         <span className="text-[10px] text-slate-500">{p.stageIndex + 1}/11</span>
                       </div>
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <Link to={`/track/${p.id}`} className="text-navy text-xs font-semibold hover:underline">{t('piaDashboard.table.track')}</Link>
+                      <Link to={`/officer/cases/${p.id}`} className="text-navy text-xs font-semibold hover:underline">{t('piaDashboard.table.track')}</Link>
                     </td>
                   </tr>
                 ))}
@@ -106,10 +107,10 @@ export default function PIADashboard() {
         <div className="card-gov p-6">
           <SectionHeader title={t('piaDashboard.possessionReadiness')} accent="green" />
           <div className="space-y-4">
-            {POSSESSION_STATUS.map((ps, i) => {
+            {possession.map((ps, i) => {
               const proj = myProjects.find(p => p.id === ps.id);
               const pct = Math.round((ps.acquired / ps.total) * 100);
-              const ready = ps.ready === ps.total;
+              const ready = readyForHandover(proj);
               return (
                 <div key={i} className="rounded-xl bg-slate-50 border border-slate-100 p-4">
                   <div className="flex justify-between items-start mb-3">
@@ -118,7 +119,7 @@ export default function PIADashboard() {
                       <p className="text-xs text-slate-400">{proj?.district}, {proj?.state}</p>
                     </div>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${ready ? 'bg-green/10 text-green' : 'bg-amber-100 text-amber-700'}`}>
-                      {ready ? t('piaDashboard.possession.ready') : t('piaDashboard.possession.inProgress')}
+                      {proj.closedAt ? t('common.completed') : proj.currentStage === 'rejected' ? t('work.rejected') : ready ? t('piaDashboard.possession.ready') : t('piaDashboard.possession.inProgress')}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-3 text-xs text-slate-500 mb-3">

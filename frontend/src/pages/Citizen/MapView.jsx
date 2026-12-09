@@ -6,7 +6,9 @@ import { PARCELS } from '../../mock/parcels';
 import { STATES, DISTRICTS } from '../../mock/states';
 import { projectStatus } from '../../mock/parcelProjects';
 import { getParcelsForLocation } from '../../mock/parcelFactory';
-import { getApplication, getAllLiveApps, ensureDemoProject } from '../../services/applicationService';
+import { USE_MOCK } from '../../config/env';
+import { useCases } from '../../services/useCases';
+import { getApplication, ensureDemoProject } from '../../services/applicationService';
 import { DEMO_ID, selectDemoParcel, getDemoSelectedParcel } from '../../mock/demoScenario';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
@@ -21,6 +23,7 @@ const statusBadge = (status) =>
 
 export default function MapView() {
   const { t } = useLanguage();
+  const cases = useCases(false);
   const [selected, setSelected] = useState(PARCELS[0]);
   const [view, setView] = useState('map');
   const [basemap, setBasemap] = useState('light');
@@ -33,7 +36,7 @@ export default function MapView() {
   const searchResults = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return { projects: [], parcels: [] };
-    const projects = getAllLiveApps().filter((a) =>
+    const projects = cases.filter((a) =>
       [a.projectName, a.id, a.village, a.tehsil, a.district, a.state, a.khasraNo]
         .join(' ').toLowerCase().includes(q)
     );
@@ -54,7 +57,7 @@ export default function MapView() {
       }
     }
     return { projects, parcels };
-  }, [search]);
+  }, [search, cases]);
 
   const jumpToParcel = (parcel) => {
     setGeoState(parcel._state);
@@ -70,6 +73,7 @@ export default function MapView() {
   const [params, setSearchParams] = useSearchParams();
 
   // Live project alignment shown over the map (from a ?align= deep link).
+  const [mapError,setMapError] = useState('');
   const [alignment, setAlignment] = useState(null); // LineString geometry
   const [alignmentInfo, setAlignmentInfo] = useState(null); // {projectId, label, filename}
 
@@ -83,7 +87,7 @@ export default function MapView() {
       setGeoCity(ct && DISTRICTS.some((d) => d.state === st && d.code === ct) ? ct : null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [params]);
 
   // ?align=<appId> — open the project's saved alignment: drill to its
   // district and hand the corridor geometry to the map. For the demo
@@ -93,11 +97,12 @@ export default function MapView() {
     const aid = params.get('align');
     if (!aid) return;
     let cancelled = false;
-    (aid === DEMO_ID
+    (USE_MOCK && aid === DEMO_ID
       ? Promise.resolve(ensureDemoProject())
       : getApplication(aid)
     ).then((app) => {
       if (cancelled || !app) return;
+      setMapError('');
       setGeoState(app.state);
       setGeoCity(app.districtCode);
       setAlignment(app.alignment?.geometry || null);
@@ -117,10 +122,10 @@ export default function MapView() {
         }
         if (sp && sp.id != null) setSelected(sp);
       }
-    });
+    }).catch(err => { if (!cancelled) setMapError(err.message); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [params]);
 
   const closeAlignment = () => {
     setAlignment(null);
@@ -168,6 +173,7 @@ export default function MapView() {
   return (
     <div className="min-h-[85vh] bg-slate-50">
       {/* Header */}
+      {mapError && <p role="alert" className="p-3 text-red-700">{mapError}</p>}
       <PageHeader
         title={t('map.title')}
         subtitle={t('map.subtitle')}
@@ -217,7 +223,7 @@ export default function MapView() {
                     <>
                       <p className="px-2 py-1 text-[10px] font-bold uppercase text-slate-400">{t('map.acquisitionProjects')}</p>
                       {searchResults.projects.map((a) => {
-                        const st = projectStatus(a.id);
+                        const st = projectStatus(a.id, cases);
                         return (
                           <Link
                             key={a.id}
@@ -384,7 +390,7 @@ export default function MapView() {
                         {p.projectId && <span className="ml-2 text-[10px] font-bold text-saffron">🏗️ {t('map.inProject')}</span>}
                       </div>
                       {/* Owner name omitted from public view — private personal data */}
-                      <div className="text-xs text-slate-500">{p.areaAcres} {t('common.unit.acres')} · {p.village || 'Demo Village'}</div>
+                      <div className="text-xs text-slate-500">{p.areaAcres} {t('common.unit.acres')} · {p.village || '—'}</div>
                     </div>
                     <span className={statusBadge(p.status)}>{t(`map.status.${p.status.toLowerCase()}`) || p.status}</span>
                   </button>
@@ -404,7 +410,7 @@ export default function MapView() {
                 <span className={statusBadge(selected.status)}>{t(`map.status.${selected.status.toLowerCase()}`) || selected.status}</span>
               </div>
               {selected.projectId && (() => {
-                const st = projectStatus(selected.projectId);
+                const st = projectStatus(selected.projectId, cases);
                 return (
                   <div className="mb-4 rounded-lg bg-gradient-to-r from-saffron/15 to-saffron/5 border border-saffron/30 px-3 py-2.5">
                     <p className="text-[11px] font-bold text-saffron-dark">🏗️ {t('map.withinProject')}</p>
@@ -433,7 +439,7 @@ export default function MapView() {
                   [t('map.khasraNo'), selected.khasra],
                   [t('map.area'), `${selected.areaAcres} ${t('common.unit.acres')}`],
                   ['ULPIN', selected.ulpin || `29ABCD${String(selected.id).padStart(11, '0')}`],
-                  [t('map.village'), selected.village || 'Demo Village'],
+                  [t('map.village'), selected.village || '—'],
                   [t('map.district'), selected.district ? `${selected.district}, ${selected.state || 'Madhya Pradesh'}` : 'Madhya Pradesh, India'],
                 ].map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-3 border-b border-slate-100 pb-2 last:border-0">
@@ -479,7 +485,7 @@ export default function MapView() {
                 publicly. Only publicly releasable GIS information is displayed. */}
             <div className="flex justify-between"><span>{t('map.area')}</span><span className="font-semibold text-slate-800">{hoveredParcel.areaAcres} {t('common.unit.acres')}</span></div>
             <div className="flex justify-between"><span>ULPIN</span><span className="font-mono text-[10px] text-slate-500">{hoveredParcel.ulpin || `29ABCD${String(hoveredParcel.id).padStart(11, '0')}`}</span></div>
-            <div className="flex justify-between"><span>{t('map.village')}</span><span className="font-semibold text-slate-800">{hoveredParcel.village || 'Demo Village'}</span></div>
+            <div className="flex justify-between"><span>{t('map.village')}</span><span className="font-semibold text-slate-800">{hoveredParcel.village || '—'}</span></div>
             <div className="flex justify-between"><span>{t('map.district')}</span><span className="font-semibold text-slate-800">{hoveredParcel.district ? `${hoveredParcel.district}, ${hoveredParcel.state || 'Madhya Pradesh'}` : 'Madhya Pradesh, India'}</span></div>
           </div>
         </div>

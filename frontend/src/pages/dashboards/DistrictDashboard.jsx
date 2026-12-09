@@ -1,11 +1,11 @@
+import { useCases } from '../../services/useCases';
+import CaseQueue from '../../components/stage/CaseQueue';
+import { currentUser } from '../../services/workflow';
 /**
  * District Dashboard — District Collector / District Administration
  * District ke saare cases, verifications, pending deadlines, escalations.
  */
-import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { getMyApplications } from '../../services/applicationService';
-import { MOCK_STAGES } from '../../mock/stages';
 import KpiCard from '../../components/ui/KpiCard';
 import SectionHeader from '../../components/ui/SectionHeader';
 import PageHeader from '../../components/ui/PageHeader';
@@ -13,21 +13,12 @@ import { IconFolder, IconMail, IconScroll, IconAlertTriangle, IconSatellite, Ico
 import { summarize } from '../../mock/earlyWarning';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
-const PENDING_ACTIONS = [
-  { id: 'PA-001', typeKey: 'verification', case: 'NH-46 Widening', deadline: '2026-09-06', priority: 'high' },
-  { id: 'PA-002', typeKey: 's11', case: 'Indore Metro', deadline: '2026-09-07', priority: 'high' },
-  { id: 'PA-003', typeKey: 'objection', case: 'Narmada Canal', deadline: '2026-09-10', priority: 'medium' },
-  { id: 'PA-004', typeKey: 'award', case: 'Industrial Corridor', deadline: '2026-09-12', priority: 'medium' },
-];
+
 
 export default function DistrictDashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const { t } = useLanguage();
-  const [cases, setCases] = useState([]);
-
-  useEffect(() => {
-    getMyApplications().then(setCases);
-  }, []);
+  const cases = useCases();
 
   const byStage = (min, max) => cases.filter(c => c.stageIndex >= min && c.stageIndex <= max).length;
 
@@ -46,7 +37,7 @@ export default function DistrictDashboard() {
           <KpiCard label={t('districtDashboard.kpi.totalCases')} value={cases.length} icon={<IconFolder size={18} />} tone="navy" />
           <KpiCard label={t('districtDashboard.kpi.notificationStage')} value={byStage(3, 4)} icon={<IconMail size={18} />} tone="blue" />
           <KpiCard label={t('districtDashboard.kpi.awardPending')} value={byStage(6, 8)} icon={<IconScroll size={18} />} tone="amber" />
-          <KpiCard label={t('districtDashboard.kpi.escalations')} value={2} icon={<IconAlertTriangle size={18} />} tone="red" />
+          <KpiCard label={t('districtDashboard.kpi.escalations')} value={cases.reduce((n,c) => n + c.interventions.length, 0)} icon={<IconAlertTriangle size={18} />} tone="red" />
         </div>
 
         {/* Early Warning strip — v5 Part D */}
@@ -94,24 +85,7 @@ export default function DistrictDashboard() {
               <h2 className="text-sm font-bold text-slate-900">{t('districtDashboard.pending.title')}</h2>
             </div>
             <div className="divide-y divide-slate-100">
-              {PENDING_ACTIONS.map((a) => (
-                <div key={a.id} className="flex items-center justify-between px-5 py-4">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className={`w-2 h-2 rounded-full ${a.priority === 'high' ? 'bg-red-500' : 'bg-amber-400'}`} />
-                      <span className="text-sm font-semibold text-slate-800">{t(`districtDashboard.pendingType.${a.typeKey}`)}</span>
-                    </div>
-                    <p className="text-xs text-slate-500">{a.case}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs text-slate-400">{t('districtDashboard.pending.deadline')}</p>
-                    <p className={`text-xs font-bold ${a.priority === 'high' ? 'text-red-600' : 'text-amber-600'}`}>{a.deadline}</p>
-                  </div>
-                  <button className="ml-4 px-3 py-1.5 rounded-lg bg-navy/5 text-navy text-xs font-semibold hover:bg-navy/10 transition">
-                    {t('districtDashboard.pending.act')}
-                  </button>
-                </div>
-              ))}
+              <CaseQueue />
             </div>
           </div>
 
@@ -119,11 +93,10 @@ export default function DistrictDashboard() {
           <div className="card-gov p-5">
             <SectionHeader title={t('districtDashboard.laoWorkload')} accent="saffron" />
             <div className="space-y-3">
-              {[
-                { name: 'Priya Sharma', circle: 'Huzur', active: 3, overdue: 1 },
-                { name: 'Raj Verma', circle: 'Berasia', active: 2, overdue: 0 },
-                { name: 'Meena Tiwari', circle: 'Phanda', active: 1, overdue: 0 },
-              ].map((lao, i) => (
+              {[...new Set(cases.map(c => c.assignedOfficer))].map(id => {
+                const assigned = cases.filter(c => c.assignedOfficer === id && !c.closedAt && c.currentStage !== 'rejected');
+                return { name: id, circle: user.district, active: assigned.length, overdue: summarize(assigned).overdue };
+              }).map((lao, i) => (
                 <div key={i} className="rounded-lg bg-slate-50 p-3">
                   <div className="flex justify-between items-start mb-1.5">
                     <div>

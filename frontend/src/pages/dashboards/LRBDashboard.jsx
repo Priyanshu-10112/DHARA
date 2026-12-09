@@ -1,18 +1,20 @@
+import { progressPercent, readyForHandover } from '../../services/workflow';
+import { useCases } from '../../services/useCases';
+import CaseQueue from '../../components/stage/CaseQueue';
+import { currentUser } from '../../services/workflow';
 /**
  * LRB Dashboard — Land Requiring Body
  * Apne submitted proposals track karo, new requirement submit karo,
  * deposit/documents status dekho.
  */
 import { Link } from 'react-router-dom';
-import { MOCK_STAGES } from '../../mock/stages';
 import { depositStatus, isUrgency } from '../../mock/complianceGates';
-import { depositAmount, getAllLiveApps } from '../../services/applicationService';
+import { depositAmount } from '../../services/applicationService';
 import { useToast } from '../../components/ui/Toast';
 import KpiCard from '../../components/ui/KpiCard';
 import SectionHeader from '../../components/ui/SectionHeader';
 import PageHeader from '../../components/ui/PageHeader';
 import { IconSend, IconRefresh, IconCheckCircle, IconRupee, IconAlertTriangle, IconPlus } from '../../components/ui/Icons';
-import { useState } from 'react';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
 /** ₹ crore → formatted display, e.g. ₹12.50 Cr */
@@ -25,31 +27,24 @@ const stageColor = (i) => {
   return 'bg-amber-100 text-amber-700';
 };
 
-const DOC_CHECKLIST = [
-  { labelKey: 'lrbDashboard.doc.dpr', done: true },
-  { labelKey: 'lrbDashboard.doc.sia', done: true },
-  { labelKey: 'lrbDashboard.doc.survey', done: true },
-  { labelKey: 'lrbDashboard.doc.environmental', done: false },
-  { labelKey: 'lrbDashboard.doc.authorization', done: true },
-  { labelKey: 'lrbDashboard.doc.cost', done: false },
-];
+
 
 export default function LRBDashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const { t } = useLanguage();
-  const [myProjects, setMyProjects] = useState(() => getAllLiveApps());
+  const myProjects = useCases();
   const toast = useToast();
 
   const pendingDeposit = myProjects.filter((p) => depositStatus(p) !== 'cleared');
-  const readyProjects = myProjects.filter((p) => p.stageIndex >= 10).length;
+  const readyProjects = myProjects.filter(readyForHandover).length;
 
   const handleDeposit = async (app) => {
     const res = await depositAmount(app.id);
     if (res.ok) {
-      setMyProjects((prev) => prev.map((x) => (x.id === app.id ? res.app : x)));
-      toast.success(t('lrbDashboard.deposit.success', { amount: fmt(app.deposit.required) }));
+
+      toast(t('lrbDashboard.deposit.success', { amount: fmt(app.deposit.required) }), 'success');
     } else {
-      toast.error(t('lrbDashboard.deposit.failed'));
+      toast(t('lrbDashboard.deposit.failed'), 'error');
     }
   };
 
@@ -69,10 +64,11 @@ export default function LRBDashboard() {
 
       <div className="px-4 sm:px-6 lg:px-8 py-8 space-y-8">
 
+        <CaseQueue />
         {/* KPI Row */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <KpiCard label={t('lrbDashboard.kpi.proposalsSubmitted')} value={myProjects.length} icon={<IconSend size={18} />} tone="navy" />
-          <KpiCard label={t('lrbDashboard.kpi.underProcess')} value={myProjects.filter((p) => p.stageIndex > 0 && p.stageIndex < 10).length} icon={<IconRefresh size={18} />} tone="amber" />
+          <KpiCard label={t('lrbDashboard.kpi.underProcess')} value={myProjects.filter((p) => !p.closedAt && p.currentStage !== 'rejected').length} icon={<IconRefresh size={18} />} tone="amber" />
           <KpiCard label={t('lrbDashboard.kpi.possessionReady')} value={readyProjects} icon={<IconCheckCircle size={18} />} tone="green" />
           <KpiCard label={t('lrbDashboard.kpi.pendingDeposit')} value={t('lrbDashboard.kpi.projects', { n: pendingDeposit.length })} icon={<IconRupee size={18} />} tone="red" />
         </div>
@@ -88,12 +84,12 @@ export default function LRBDashboard() {
               {myProjects.map((p) => {
                 const dep = depositStatus(p);
                 return (
-                <Link key={p.id} to={`/track/${p.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-slate-50 transition group">
+                <Link key={p.id} to={`/officer/cases/${p.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-slate-50 transition group">
                   <div>
                     <div className="flex items-center gap-2 mb-1 flex-wrap">
                       <span className="text-sm font-bold text-navy">#{p.id.slice(0,8).toUpperCase()}</span>
                       <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${stageColor(p.stageIndex)}`}>
-                        {t(`track.stage.${p.stageIndex + 1}`)}
+                        {p.closedAt ? t('common.completed') : p.currentStage === 'rejected' ? t('work.rejected') : t(`track.stage.${p.stageIndex + 1}`)}
                       </span>
                       {isUrgency(p) && (
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-600 text-white inline-flex items-center gap-1"><IconAlertTriangle size={10} /> {t('lrbDashboard.urgency')}</span>
@@ -109,7 +105,7 @@ export default function LRBDashboard() {
                   <div className="text-right shrink-0 ml-4">
                     <div className="text-xs text-slate-400 mb-1">{t('lrbDashboard.stageProgress', { n: p.stageIndex + 1 })}</div>
                     <div className="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                      <div className="h-full bg-gradient-to-r from-navy to-green rounded-full" style={{ width: `${((p.stageIndex + 1) / 11) * 100}%` }} />
+                      <div className="h-full bg-gradient-to-r from-navy to-green rounded-full" style={{ width: `${progressPercent(p)}%` }} />
                     </div>
                   </div>
                 </Link>
@@ -122,14 +118,7 @@ export default function LRBDashboard() {
           <div className="card-gov p-5">
             <SectionHeader title={t('lrbDashboard.docChecklist')} accent="saffron" className="mb-4" />
             <div className="space-y-3">
-              {DOC_CHECKLIST.map((d, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${d.done ? 'bg-green/10 text-green' : 'bg-red-50 text-red-500'}`}>
-                    {d.done ? '✓' : '!'}
-                  </div>
-                  <span className={`text-xs ${d.done ? 'text-slate-600' : 'text-red-600 font-medium'}`}>{t(d.labelKey)}</span>
-                </div>
-              ))}
+              {myProjects.map(p => <Link key={p.id} className="block py-2 border-b text-sm" to={`/officer/cases/${p.id}`}>{p.projectName} · {Object.values(p.docs).flat().length} {t('apply.steps.docs')}</Link>)}
             </div>
             <div className="mt-4 pt-4 border-t border-slate-100 text-xs text-slate-500">
               {t('lrbDashboard.docSubmitted')}

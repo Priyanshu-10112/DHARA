@@ -7,52 +7,38 @@ React + Vite + Tailwind frontend for **DHARA: Digital Hub for Acquisition, Rehab
 - React Router v7, Axios, Recharts, MapLibre GL
 - Government of India design system (navy/saffron/green, tricolor accents, Emblem of India)
 
-## Pages / Routes
+## Run locally
 
-| Route | Page | Role |
-|---|---|---|
-| `/` | Home | Public |
-| `/map` | GIS Parcel Map | Public |
-| `/apply` | Submit Acquisition Proposal | PIA / Citizen |
-| `/dashboard` | My Applications | Citizen |
-| `/track` | Track Acquisition Status | Public |
-| `/track/:id` | Track Single Acquisition | Public |
-| `/officer` | Officer Dashboard | LAO / Collector |
-| `/officer/cases/:id` | Case Detail | LAO / Collector |
-| `/admin` | Admin National Dashboard | National Admin |
-| `/login` | Login | Public |
-| `/register` | Register | Public |
-
-## Quick Start
+From the repository root, run the following commands.
 
 ```bash
 cd frontend
-npm install
-npm run dev    # → http://localhost:5173
+npm ci
+npm run dev
 ```
 
-## Environment
+Use `npm test` for stakeholder workflow and page-render regressions, `npm run lint` for static checks and `npm run build` for a production build.
 
-Copy `.env.example` → `.env` and set:
+## Stakeholder workspaces
 
-| Variable | Default | Description |
-|---|---|---|
-| `VITE_USE_MOCK` | `true` | Toggle mock / real backend |
-| `VITE_API_BASE_URL` | `http://localhost:8080/api` | Backend API |
-| `VITE_APP_NAME` | `DHARA` | Brand name |
+| Workspace | Access and work |
+|---|---|
+| Land Requiring Body (LRB) | Submit proposals, reply to queries on its submissions and record the acquisition deposit. |
+| Project Implementing Agency (PIA) | Submit requirements, track its projects and acknowledge possession after district confirmation. |
+| Land Acquisition Officer (LAO) | Process assigned cases, request clarification and submit geotagged field evidence. |
+| District Collector | Assign a case to a local LAO, review inspections and R&R submissions, and confirm possession prerequisites. |
+| Rehabilitation & Resettlement (R&R) | Maintain the state’s family register, submit schemes for district review, record decisions and track delivery. |
+| State Government | Monitor districts within its state, assign follow-up instructions and act on instructions from the Centre. |
+| Central Ministry | Monitor national progress and assign follow-up instructions. |
+| Policy Maker | Review trends and export case reports. |
 
-## Development
+`/login` selects a demo role and office. `/dashboard` opens that role’s workspace. Public routes include `/track`, `/map`, `/reports`, `/notifications` and `/register` (citizen services). A grievance receipt can be searched from `/track`.
 
-```bash
-npm run dev      # dev server (Vite)
-npm run build    # production build
-npm run preview  # preview production build
-npm run lint     # oxlint
-```
+## Demo data and API integration
 
-## Mock Data
+The default demo stores case records in localStorage and attachments in IndexedDB. Tabs on the same origin and browser profile share updates. Each tab has its own demo sign-in, so separate tabs can act as different offices. Parcel fixtures and illustrative compensation figures use sample data.
 
-When `VITE_USE_MOCK=true`, all API calls resolve to seeded in-memory data in `src/mock/`. Toggle to `false` to connect to a real backend.
+`VITE_USE_MOCK=false` switches case and attachment requests to `VITE_API_BASE_URL` (default `http://localhost:8080/api`). It requires an external API. The repository includes the frontend role selector and browser workflow. Production identity, server-side authorization, durable file storage and cross-device case sharing require backend integration.
 
 ## GIS / Maps
 
@@ -76,10 +62,3 @@ frontend/src/
 ├── App.jsx          # routes
 └── main.jsx         # entry
 ```
-
-## Notes
-
-- **11-stage workflow** per LARR Act 2013: project initiation → possession & execution
-- **9 stakeholders:** Central Ministry, State Govt, Collector, LAO, FVO, Affected Persons, PIA, Courts, Finance Authority
-- Backend planned: Java + Spring Boot, PostgreSQL + PostGIS
-- Mobile / field app planned: React Native

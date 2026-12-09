@@ -1,3 +1,4 @@
+import { officeLabels } from '../services/workflow';
 /**
  * v5 — Early Warning & Delay Alerts (Part D)
  *
@@ -62,7 +63,7 @@ export const EW_METER = {
 export function computeEarlyWarning(app, now = new Date()) {
   const stage = MOCK_STAGES[app.stageIndex] || {};
   const slaHours = stage.deadlineHours || 0;
-  const updatedAt = new Date(app.updatedAt).getTime();
+  const updatedAt = new Date(app.stageEnteredAt || app.updatedAt).getTime();
   const elapsedHours = Math.max(0, (now.getTime() - updatedAt) / 3.6e6);
   const elapsedDays = +(elapsedHours / 24).toFixed(1);
   const slaDays = slaHours > 0 ? +(slaHours / 24).toFixed(1) : null;
@@ -73,7 +74,7 @@ export function computeEarlyWarning(app, now = new Date()) {
   let status = 'on_track';
   let escalationLevel = 0;
 
-  if (slaHours > 0) {
+  if (slaHours > 0 && !app.closedAt && app.currentStage !== 'rejected') {
     if (elapsedHours > slaHours) {
       status = 'overdue';
       const overDays = Math.ceil((elapsedHours - slaHours) / 24);
@@ -97,7 +98,7 @@ export function computeEarlyWarning(app, now = new Date()) {
 
   // v5 PDF example: unresolved prerequisite (e.g. ownership verification pending)
   // while a milestone approaches → "Attention Required".
-  if (pendingGate) {
+  if (pendingGate && !app.closedAt && app.currentStage !== 'rejected') {
     if (status === 'on_track') {
       // Demo anchor: unresolved s.19(2) deposit gate at declaration stage (s.19)
       // is flagged as LIKELY DELAY (not just Attention) because it blocks
@@ -123,7 +124,7 @@ export function computeEarlyWarning(app, now = new Date()) {
     elapsedDays,
     slaDays,
     daysLeft,
-    owner: stage.owner || '—',
+    owner: officeLabels[stage.responsibleRole] || stage.owner || '—',
     stageLabel: stage.label || '—',
     escalationLevel,
     escalatedTo: status === 'overdue' ? ESCALATION_HIERARCHY[escalationLevel]?.owner : null,

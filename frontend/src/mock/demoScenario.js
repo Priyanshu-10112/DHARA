@@ -6,7 +6,8 @@
 import { buildAlignmentGeometry } from './alignment';
 import { buildCompensationPlan, buildIndividualAwards } from './compensation';
 
-export const DEMO_ID = 'DEMO_IND_UJJAIN_001';
+import { CORRIDOR_ID } from './corridorId';
+export const DEMO_ID = CORRIDOR_ID;
 export const DEMO_ALIGNMENT_FILENAME = 'UJ__MD 2.kmz';
 
 // Canonical demo project parameters
@@ -23,7 +24,7 @@ const DEMO_PARAMS = {
   fatherName: 'Late Shivlal Patel',
   aadhaar: '294567891234',
   phone: '9876543219',
-  email: 'ramesh.patel@demo.local',
+  email: 'ramesh.patel@example.org',
   projectName: 'Indore–Ujjain Road',
   projectType: 'Highway',
   landAreaAcres: 42.5,
@@ -92,7 +93,7 @@ export function resetDemoSession() {
 /** Canonical landowner parcel shown to affected person / officer GIS. */
 export const DEMO_LANDOWNER_PARCEL = {
   khasra: 'UJJ/127',
-  ulpin: '29DEMOUJJAIN127',
+  ulpin: '29MPIND0000127',
   areaAcres: 2.34,
   village: 'Ujjain Ghati',
   district: 'Indore',
@@ -145,7 +146,7 @@ export function buildDemoRnr() {
       { projectId: DEMO_ID, project: 'Indore–Ujjain Road', district: 'Indore', draft: 'submitted', collectorReview: 'pending', commissioner: '—', familiesCovered: 214, publishedAt: null, status: 'under_review' },
     ],
     audits: [
-      { auditId: 'SR-2026-DEMO', projectId: DEMO_ID, project: 'Indore–Ujjain Road', auditedAt: '2026-09-01', coverage: 180, findings: 2, complaints: 3, resolvedAction: 'Action plan under monitoring', cert: 'in_progress', district: 'Indore' },
+      { auditId: 'SR-2026-IND', projectId: DEMO_ID, project: 'Indore–Ujjain Road', auditedAt: '2026-09-01', coverage: 180, findings: 2, complaints: 3, resolvedAction: 'Action plan under monitoring', cert: 'in_progress', district: 'Indore' },
     ],
   };
 }
@@ -153,9 +154,9 @@ export function buildDemoRnr() {
 /** Build field verification tasks keyed to the demo project. */
 export function buildDemoFieldTasks() {
   return [
-    { id: 'FV-DEMO-01', projectId: DEMO_ID, khasra: 'UJJ/127', type: 'Survey', status: 'pending', verifiedBy: null, verifiedAt: null, tech: 'GPS + GNSS, ±0.6m', photos: 0, notes: 'Awaiting field survey for ownership verification' },
-    { id: 'FV-DEMO-02', projectId: DEMO_ID, khasra: 'UJJ/128', type: 'Measurement', status: 'pending', verifiedBy: null, verifiedAt: null, tech: 'Total Station', photos: 0, notes: 'Measurement pending' },
-    { id: 'FV-DEMO-03', projectId: DEMO_ID, khasra: 'UJJ/129', type: 'R&R Survey', status: 'pending', verifiedBy: null, verifiedAt: null, tech: 'Tablet form', photos: 0, notes: 'Family census pending' },
+    { id: 'FV-IND-01', projectId: DEMO_ID, khasra: 'UJJ/127', type: 'Survey', status: 'pending', verifiedBy: null, verifiedAt: null, tech: 'GPS + GNSS, ±0.6m', photos: 0, notes: 'Awaiting field survey for ownership verification' },
+    { id: 'FV-IND-02', projectId: DEMO_ID, khasra: 'UJJ/128', type: 'Measurement', status: 'pending', verifiedBy: null, verifiedAt: null, tech: 'Total Station', photos: 0, notes: 'Measurement pending' },
+    { id: 'FV-IND-03', projectId: DEMO_ID, khasra: 'UJJ/129', type: 'R&R Survey', status: 'pending', verifiedBy: null, verifiedAt: null, tech: 'Tablet form', photos: 0, notes: 'Family census pending' },
   ];
 }
 

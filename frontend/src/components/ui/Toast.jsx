@@ -17,7 +17,7 @@ const STYLE = {
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
-  const { t } = useLanguage();
+  const { t: translate } = useLanguage();
 
   const dismiss = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
@@ -47,7 +47,7 @@ export function ToastProvider({ children }) {
               <button
                 onClick={() => dismiss(t.id)}
                 className="opacity-40 hover:opacity-100 text-slate-400 hover:text-slate-700 p-0.5"
-                aria-label={t('a11y.dismiss')}
+                aria-label={translate('a11y.dismiss')}
               >
                 <IconX size={14} />
               </button>

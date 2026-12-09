@@ -1,3 +1,6 @@
+import { officeUser } from '../../services/workflow';
+import { STATES, DISTRICTS } from '../../mock/states';
+import { getAllLiveApps } from '../../services/applicationService';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { APP_NAME, BRANDING } from '../../config/env';
@@ -23,6 +26,12 @@ const ROLES = [
 export default function Login() {
   const navigate = useNavigate();
   const [role, setRole] = useState('lrb');
+  const [state, setState] = useState('MP');
+  const [district, setDistrict] = useState('Bhopal');
+  const [org, setOrg] = useState('');
+  const [desk,setDesk] = useState('primary');
+  const base = MOCK_USERS.find(u => u.role === role);
+  const offices = [...new Set([base.org, ...getAllLiveApps().map(a => role === 'lrb' ? a.lrbOrg : a.piaOrg)])];
   const [loading, setLoading] = useState(false);
   const { t, lang } = useLanguage();
 
@@ -30,8 +39,9 @@ export default function Login() {
     e.preventDefault();
     setLoading(true);
     setTimeout(() => {
-      const mock = MOCK_USERS.find((u) => u.role === role);
-      localStorage.setItem('user', JSON.stringify(mock));
+      const mock = officeUser(role, state, district, org, desk);
+      localStorage.removeItem('user');
+      sessionStorage.setItem('user', JSON.stringify(mock));
       window.dispatchEvent(new Event('dhara:authchange'));
       navigate(ROLE_DASHBOARD[role] || '/');
     }, 500);
@@ -74,7 +84,7 @@ export default function Login() {
                     <button
                       key={r.value}
                       type="button"
-                      onClick={() => setRole(r.value)}
+                      onClick={() => { setRole(r.value); setOrg(''); }}
                       className={`p-2.5 rounded-xl border-2 text-center transition-all ${
                         role === r.value
                           ? 'border-navy bg-navy/5 shadow-md'
@@ -92,6 +102,19 @@ export default function Login() {
                 </div>
               </div>
 
+              {['lao','district','state','rr'].includes(role) && <label className="block text-sm">{lang === 'hi' ? 'राज्य' : 'State'}
+                <select className="block w-full border p-2 rounded" value={state} onChange={e => { setState(e.target.value); setDistrict(DISTRICTS.find(d => d.state === e.target.value)?.name || ''); }}>
+                  {STATES.map(s => <option key={s.code} value={s.code}>{s.name}</option>)}
+                </select></label>}
+              {['lao','district'].includes(role) && <label className="block text-sm">{lang === 'hi' ? 'जिला' : 'District'}
+                <select required className="block w-full border p-2 rounded" value={district} onChange={e => setDistrict(e.target.value)}>
+                  {DISTRICTS.filter(d => d.state === state).map(d => <option key={d.code}>{d.name}</option>)}
+                </select></label>}
+              {['pia','lrb'].includes(role) && <label className="block text-sm">{lang === 'hi' ? 'संगठन' : 'Organisation'}
+                <select className="block w-full border p-2 rounded" value={org || base.org} onChange={e => setOrg(e.target.value)}>
+                  {offices.map(o => <option key={o}>{o}</option>)}
+                </select></label>}
+              {role === 'lao' && <label className="block text-sm">{t('work.assign')}<select className="block border p-2 w-full" value={desk} onChange={e=>setDesk(e.target.value)}><option value="primary">{t('work.lead')}</option><option value="deputy">{t('work.deputy')}</option></select></label>}
               {/* Selected role info strip */}
               {selected && (
                 <div className="bg-navy/5 border border-navy/10 rounded-lg p-3 flex items-center gap-3">
@@ -128,14 +151,11 @@ export default function Login() {
             </form>
 
             <p className="text-center text-xs text-slate-400 mt-6">
-              {t('login.noAccount')}{' '}
-              <Link to="/register" className="text-navy font-semibold hover:underline">{t('login.registerHere')}</Link>
+
+              <Link to="/register" className="text-navy font-semibold hover:underline">{t('nav.register')}</Link>
             </p>
           </div>
 
-          <div className="text-center mt-4 text-[10px] text-slate-400">
-            {t('login.protected')}
-          </div>
         </div>
       </div>
 

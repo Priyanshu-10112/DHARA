@@ -1,3 +1,5 @@
+import FiledDates from '../components/ui/FiledDates';
+import { filedWithin } from '../services/caseMetrics';
 /**
  * Reports & Analytics — Public page (v4 Part A #3)
  * National / State / District / Project views with charts derived
@@ -10,7 +12,9 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area,
 } from 'recharts';
-import { MOCK_APPLICATIONS } from '../mock/applications';
+import { useCases } from '../services/useCases';
+import { exportCases } from '../services/attachments';
+import { useSearchParams } from 'react-router-dom';
 import { MOCK_STAGES } from '../mock/stages';
 import {
   buildStageFunnel, buildVolumeData, buildCollectorWorkload,
@@ -22,17 +26,21 @@ const PIE_COLORS = ['#c8102e', '#000080', '#138808', '#f59e0b', '#7c3aed', '#089
 
 export default function ReportsPage() {
   const { t } = useLanguage();
-  const [scope, setScope] = useState('national'); // national | state | district | project
-  const [stateFilter, setStateFilter] = useState('');
-  const [districtFilter, setDistrictFilter] = useState('');
+  const records = useCases(false);
+  const [params] = useSearchParams();
+  const [[from,to],setDates] = useState([params.get('from') || '', params.get('to') || '']);
+  const [project, setProject] = useState('');
+  const [scope, setScope] = useState(params.get('district') ? 'district' : params.get('state') ? 'state' : 'national'); // national | state | district | project
+  const [stateFilter, setStateFilter] = useState(params.get('state') || '');
+  const [districtFilter, setDistrictFilter] = useState(params.get('district') || '');
 
   // Derived filtered set
   const apps = useMemo(() => {
-    let out = [...MOCK_APPLICATIONS];
+    let out = records.filter(a=>filedWithin(a,from,to));
     if (stateFilter) out = out.filter((a) => a.state === stateFilter);
     if (districtFilter) out = out.filter((a) => a.district === districtFilter);
-    return out;
-  }, [stateFilter, districtFilter]);
+    return project ? out.filter(a => a.id === project) : out;
+  }, [records, stateFilter, districtFilter, project, from, to]);
 
   const funnel = useMemo(() => buildStageFunnel(apps), [apps]);
   const volume = useMemo(() => buildVolumeData(apps), [apps]);
@@ -43,13 +51,13 @@ export default function ReportsPage() {
   // Summary KPIs
   const totalProjects = apps.length;
   const totalArea = apps.reduce((s, a) => s + a.landAreaAcres, 0);
-  const completed = apps.filter((a) => a.stageIndex >= 10).length;
-  const inProgress = apps.filter((a) => a.stageIndex > 0 && a.stageIndex < 10).length;
+  const completed = apps.filter((a) => a.closedAt).length;
+  const inProgress = apps.filter((a) => !a.closedAt && a.currentStage !== 'rejected').length;
   const scheduledAreaProjects = apps.filter((a) => a.scheduledArea).length;
 
   // Unique values for filter dropdowns
-  const states = [...new Set(MOCK_APPLICATIONS.map((a) => a.state))].sort();
-  const districts = [...new Set(MOCK_APPLICATIONS.map((a) => a.district))].sort();
+  const states = [...new Set(records.map((a) => a.state))].sort();
+  const districts = [...new Set(records.filter(a => !stateFilter || a.state === stateFilter).map((a) => a.district))].sort();
 
   const SCOPE_TABS = [
     { key: 'national', label: t('reports.scope.national') },
@@ -75,7 +83,7 @@ export default function ReportsPage() {
               {SCOPE_TABS.map((s) => (
                 <button
                   key={s.key}
-                  onClick={() => { setScope(s.key); }}
+                  onClick={() => { setScope(s.key); setProject(''); if (s.key === 'national') setStateFilter(''); if (['national','state'].includes(s.key)) setDistrictFilter(''); }}
                   className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
                     scope === s.key
                       ? 'bg-navy text-white shadow'
@@ -90,7 +98,7 @@ export default function ReportsPage() {
             {(scope === 'state' || scope === 'district' || scope === 'project') && (
               <select
                 value={stateFilter}
-                onChange={(e) => { setStateFilter(e.target.value); setDistrictFilter(''); }}
+                onChange={(e) => { setProject(''); setStateFilter(e.target.value); setDistrictFilter(''); }}
                 className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white"
               >
                 <option value="">{t('reports.allStates')}</option>
@@ -101,7 +109,7 @@ export default function ReportsPage() {
             {(scope === 'district' || scope === 'project') && (
               <select
                 value={districtFilter}
-                onChange={(e) => setDistrictFilter(e.target.value)}
+                onChange={e => { setProject(''); setDistrictFilter(e.target.value); }}
                 className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white"
               >
                 <option value="">{t('reports.allDistricts')}</option>
@@ -111,6 +119,11 @@ export default function ReportsPage() {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-3">
+          {scope === 'project' && <select aria-label={t('work.case')} value={project} onChange={e => setProject(e.target.value)} className="border p-2 rounded">
+            <option value="">{t('work.allProjects')}</option>{records.filter(a => (!stateFilter || stateFilter === a.state) && (!districtFilter || districtFilter === a.district)).map(a => <option key={a.id} value={a.id}>{a.projectName}</option>)}</select>}
+          <FiledDates from={from} to={to} change={(a,b)=>setDates([a,b])} /><button className="btn-gov-primary" onClick={() => exportCases(apps)}>{t('work.export')}</button>
+        </div>
         {/* KPI Row */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           {[
@@ -230,7 +243,7 @@ export default function ReportsPage() {
         </div>
 
         {/* Project List (when filtered) */}
-        {(stateFilter || districtFilter) && (
+        {(scope === 'project' || stateFilter || districtFilter) && (
           <div className="card-gov p-5">
             <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
               <span className="w-1 h-4 rounded-full bg-navy" /> {t('reports.projectsTitle', { n: apps.length })}
@@ -258,11 +271,11 @@ export default function ReportsPage() {
                         <td className="py-2 text-right text-slate-700">{a.landAreaAcres}</td>
                         <td className="py-2 text-center">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            a.stageIndex >= 10 ? 'bg-green/10 text-green'
+                            a.closedAt ? 'bg-green/10 text-green'
                               : a.stageIndex >= 7 ? 'bg-amber-100 text-amber-700'
                               : 'bg-brand-100 text-brand-700'
                           }`}>
-                            {stage?.label || t('reports.stageLabel', { n: a.stageIndex })}
+                            {a.closedAt ? t('common.completed') : a.currentStage === 'rejected' ? t('work.rejected') : stage?.label}
                           </span>
                         </td>
                         <td className="py-2 text-right">
@@ -280,7 +293,7 @@ export default function ReportsPage() {
         )}
 
         <div className="text-center text-[10px] text-slate-400 pb-8">
-          {t('reports.disclaimer')}
+          {t('reports.summaryNote')}
         </div>
       </div>
     </div>

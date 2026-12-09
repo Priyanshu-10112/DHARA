@@ -1,3 +1,7 @@
+import { useCases } from '../../services/useCases';
+import { caseAction } from '../../services/applicationService';
+import CaseQueue from '../../components/stage/CaseQueue';
+import { currentUser, isOpen } from '../../services/workflow';
 /**
  * R&R Workspace — four statutory offices (LARR Act 2013)
  * Administrator (s.43) · Commissioner (s.44 + s.17(2) approval) ·
@@ -6,10 +10,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
-import {
-  RNR_FAMILIES, ENTITLEMENT_DEFS, RNR_DELIVERY, RNR_SCHEMES, RNR_AUDITS, rnrCounts,
-} from '../../mock/rnr';
-import { useToast } from '../../components/ui/Toast';
+import { ENTITLEMENT_DEFS, RNR_AUDITS } from '../../mock/rnr';
 import KpiCard from '../../components/ui/KpiCard';
 import SectionHeader from '../../components/ui/SectionHeader';
 import PageHeader from '../../components/ui/PageHeader';
@@ -42,14 +43,28 @@ const TABS = [
 ];
 
 export default function RRDashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const { t } = useLanguage();
   const [tab, setTab] = useState('admin');
   const [filter, setFilter] = useState('all');
-  const toast = useToast();
 
-  const counts = rnrCounts();
-  const families = RNR_FAMILIES.filter((f) => filter === 'all' || f.status === filter);
+  const cases = useCases();
+  const activeIds = new Set(cases.filter(isOpen).map(a => a.id));
+  const schemes = cases.map(a=>a.scheme);
+  const allFamilies = cases.flatMap(a=>a.families);
+  const families = allFamilies.filter(f=>filter==='all' || f.status===filter);
+  const counts = {total:allFamilies.length};
+  for (const status of ['pending','partial','complete']) counts[status] = allFamilies.filter(f=>f.status===status).length;
+  const delivery = [...new Set(allFamilies.flatMap(f=>f.entitlements))].map(scheme=>({scheme,
+    entitled:allFamilies.filter(f=>f.entitlements.includes(scheme)).length,delivered:allFamilies.filter(f=>f.delivered.includes(scheme)).length}));
+  const [message,setMessage] = useState('');
+  async function act(id,action,input={}) {
+    try {
+      const result=await caseAction(id,action,input);
+      setMessage(t(result.ok ? 'work.saved':'work.blocked'));
+      return result.ok;
+    } catch(error) { setMessage(error.message); return false; }
+  }
 
   return (
     <div className="min-h-[80vh] bg-slate-50">
@@ -61,6 +76,7 @@ export default function RRDashboard() {
 
       <div className="px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
+        <CaseQueue /><p role="status">{message}</p>
         {/* KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <KpiCard label={t('rrDashboard.kpi.affectedFamilies')} value={counts.total} icon={<IconUsers size={18} />} tone="navy" />
@@ -108,7 +124,7 @@ export default function RRDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {RNR_SCHEMES.map((s) => (
+                    {schemes.map((s) => (
                       <tr key={s.projectId} className="hover:bg-slate-50/50">
                         <td className="px-5 py-3 text-xs font-semibold text-slate-800">
                           <Link to={`/track/${s.projectId}`} className="text-navy hover:underline">{s.project}</Link>
@@ -128,9 +144,9 @@ export default function RRDashboard() {
                         <td className="px-5 py-3">
                           {s.commissioner === 'approved'
                             ? <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-green/10 text-green">{t('rrDashboard.admin.approved17')}</span>
-                            : s.draft === 'submitted'
-                              ? <button onClick={() => toast.info(t('rrDashboard.admin.toastAwaiting', { project: s.project }))} className="px-2 py-0.5 rounded text-[10px] font-bold bg-navy text-white hover:bg-navy/90">{t('rrDashboard.admin.approveBtn')}</button>
-                              : <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-400">{t('rrDashboard.admin.pendingDraft')}</span>}
+                            : activeIds.has(s.projectId) && s.status === 'draft'
+                              ? <button onClick={()=>act(s.projectId,'scheme-submit')} className="btn-gov-primary">{t('work.submitScheme')}</button>
+                              : <span>{t('rrDashboard.admin.underReview')}</span>}
                         </td>
                       </tr>
                     ))}
@@ -139,6 +155,16 @@ export default function RRDashboard() {
               </div>
             </div>
 
+            <form className="card-gov p-4 flex flex-wrap gap-3" onSubmit={async e=>{
+              e.preventDefault(); const form=e.currentTarget; const d=new FormData(form);
+              if(await act(d.get('id'),'family-add',{name:d.get('name'),size:Number(d.get('size')),items:d.get('items').split(',')})) form.reset();
+            }}>
+              <select name="id" aria-label={t('work.case')} required><option value="">—</option>{schemes.filter(s=>activeIds.has(s.projectId) && s.status==='draft').map(s=><option key={s.projectId} value={s.projectId}>{s.project}</option>)}</select>
+              <input name="name" required aria-label={t('rrDashboard.admin.name')} placeholder={t('rrDashboard.admin.name')} className="border p-2" />
+              <input name="size" required type="number" min="1" aria-label={t('rrDashboard.admin.size')} placeholder={t('rrDashboard.admin.size')} className="border p-2 w-24"/>
+              <input name="items" required aria-label={t('work.benefits')} placeholder={t('work.benefits')} className="border p-2"/>
+              <button className="btn-gov-primary">{t('work.family')}</button>
+            </form>
             {/* Affected family register with status filter */}
             <div className="card-gov overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
@@ -181,6 +207,7 @@ export default function RRDashboard() {
                         </td>
                         <td className="px-5 py-3">
                           <span className="text-xs text-slate-600">{f.delivered.length}/{f.entitlements.length}</span>
+                          {activeIds.has(f.projectId) && schemes.find(s=>s.projectId===f.projectId)?.status==='approved' && f.entitlements.filter(e=>!f.delivered.includes(e)).map(e=><button className="block text-navy underline" key={e} onClick={()=>act(f.projectId,'deliver',{familyId:f.id,item:e})}>{t('work.deliver')} · {e}</button>)}
                         </td>
                         <td className="px-5 py-3">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${STATUS_MAP[f.status].cls}`}>
@@ -207,19 +234,20 @@ export default function RRDashboard() {
                 </p>
               </div>
               <div className="divide-y divide-slate-100">
-                {RNR_SCHEMES.map((s) => (
+                {schemes.map((s) => (
                   <div key={s.projectId} className="px-5 py-4 flex items-center justify-between gap-4">
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-800 truncate">{s.project}</p>
                       <p className="text-[11px] text-slate-400">{s.district} · {s.familiesCovered} {t('rrDashboard.comm.affectedFamilies')}</p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {s.collectorReview === 'cleared' && s.commissioner !== 'approved' && (
-                        <button onClick={() => toast.success(t('rrDashboard.comm.toastApproved', { project: s.project }))}
+                      {activeIds.has(s.projectId) && s.collectorReview === 'cleared' && s.status === 'under_review' && (
+                        <button onClick={()=>act(s.projectId,'scheme-approve')}
                           className="btn-gov-saffron !text-xs !py-2">
                           {t('rrDashboard.comm.approveScheme')}
                         </button>
                       )}
+                      {activeIds.has(s.projectId) && s.collectorReview === 'cleared' && s.status === 'under_review' && <button className="text-navy underline" onClick={()=>act(s.projectId,'scheme-return')}>{t('work.return')}</button>}
                       <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${SCHEME_STATE[s.status].cls}`}>
                         {t(SCHEME_STATE[s.status].key)}
                       </span>
@@ -267,7 +295,7 @@ export default function RRDashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {RNR_AUDITS.map((a) => (
+                  {RNR_AUDITS.filter(r => cases.some(a => a.id === r.projectId)).map((a) => (
                     <tr key={a.auditId} className="hover:bg-slate-50/50">
                       <td className="px-5 py-3 text-xs font-bold text-navy">{a.auditId}</td>
                       <td className="px-5 py-3 text-xs font-semibold text-slate-800">{a.project}</td>
@@ -299,7 +327,7 @@ export default function RRDashboard() {
               </p>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={RNR_DELIVERY} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
+                  <BarChart data={delivery} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                     <XAxis dataKey="scheme" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                     <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
@@ -316,19 +344,11 @@ export default function RRDashboard() {
               <div className="card-gov p-5">
                 <SectionHeader title={t('rrDashboard.rr.actionRegister')} accent="navy" />
                 <div className="space-y-3">
-                  {[
-                    { d: '2026-08-04', detail: t('rrDashboard.rr.action1'), who: t('rrDashboard.rr.who1') },
-                    { d: '2026-08-21', detail: t('rrDashboard.rr.action2'), who: t('rrDashboard.rr.who2') },
-                    { d: '2026-09-01', detail: t('rrDashboard.rr.action3'), who: t('rrDashboard.rr.who3') },
-                  ].map((c, i) => (
-                    <div key={i} className="rounded-lg border border-slate-100 p-3">
-                      <p className="text-[11px] font-semibold text-slate-500">{new Date(c.d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · {c.who}</p>
-                      <p className="text-xs text-slate-700 mt-1 leading-snug">{c.detail}</p>
-                    </div>
-                  ))}
-                  <button onClick={() => toast.info(t('rrDashboard.rr.toastUpdated'))} className="btn-gov-saffron w-full !text-xs !py-2">
-                    {t('rrDashboard.rr.recordAction')}
-                  </button>
+                  {cases.flatMap(a=>a.committeeNotes.map(n=><p key={a.id+n.at}>{a.projectName} · {n.note} · {n.by}</p>))}
+                  <form className="grid gap-2" onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;const d=new FormData(form);if(await act(d.get('id'),'committee-note',{note:d.get('note')})) form.reset();}}>
+                    <select name="id" required aria-label={t('work.case')}>{cases.filter(isOpen).map(a=><option key={a.id} value={a.id}>{a.projectName}</option>)}</select>
+                    <textarea className="border p-2" name="note" required aria-label={t('work.note')}/><button className="btn-gov-primary">{t('rrDashboard.rr.recordAction')}</button>
+                  </form>
                 </div>
               </div>
               <div className="card-gov p-5 bg-saffron/5 border-saffron/20">

@@ -32,7 +32,6 @@ DHARA/
 
 ```bash
 cd frontend
-cp .env.example .env
 npm install
 npm run dev
 ```
@@ -42,7 +41,7 @@ Runs at `http://localhost:5173` with mock data by default.
 ## Key Features
 
 - 11-stage LARR Act workflow tracking
-- Role-based dashboards (Central, State, District, LAO, Officer, Citizen)
+- Eight stakeholder dashboards for LRB, PIA, LAO, District, R&R, State, Central and Policy. Citizens can track cases and grievances publicly.
 - GIS parcel map with khasra-level data
 - Grievance management & notifications
 - Early warning system for compliance delays
