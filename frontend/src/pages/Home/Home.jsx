@@ -1,13 +1,14 @@
+import { useCases } from '../../services/useCases';
 import { Link } from 'react-router-dom';
 import { APP_NAME, USE_APPLICATION_API } from '../../config/env';
 import { IMAGES } from '../../config/images';
 import Img from '../../components/ui/Img';
-import { MOCK_NOTICES, NOTICE_TYPE_KEY } from '../../mock/notifications';
+import { noticesForApp, NOTICE_TYPE_KEY } from '../../mock/notifications';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 import {
   IconBuilding, IconMapPin, IconFileText, IconRuler, IconSearch,
   IconScroll, IconCoins, IconBuilding2, IconCheckCircle, IconFactory, IconHardHat,
-  IconGavel, IconUsers, IconMap, IconClock, IconGlobe, IconMail,
+  IconGavel, IconUsers, IconMap, IconGlobe, IconMail,
   IconBell, IconMessageBubble, IconLayers
 } from '../../components/ui/Icons';
 import { BRANDING } from '../../config/env';
@@ -17,6 +18,8 @@ import { BRANDING } from '../../config/env';
    ═══════════════════════════════════════════════════ */
 
 export default function Home() {
+  const projects = useCases(false);
+  const notices = projects.flatMap(noticesForApp).filter(n => ['Published','Approved','Executed','In Effect'].includes(n.status)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   const { t, lang } = useLanguage();
 
   const features = [
@@ -70,12 +73,10 @@ export default function Home() {
   ];
 
   const stats = [
-    { value: '36', labelKey: 'home.stats.statesLabel', subKey: 'home.stats.statesSub', icon: <IconMap size={20} /> },
-    { value: '523', labelKey: 'home.stats.districtsLabel', subKey: 'home.stats.districtsSub', icon: <IconBuilding size={20} /> },
+    { value: new Set(projects.map(a=>a.state)).size, labelKey: 'home.stats.statesLabel', subKey: 'home.stats.statesSub', icon: <IconMap size={20} /> },
+    { value: new Set(projects.map(a=>a.district)).size, labelKey: 'home.stats.districtsLabel', subKey: 'home.stats.districtsSub', icon: <IconBuilding size={20} /> },
     { value: '11', labelKey: 'home.stats.stagesLabel', subKey: 'home.stats.stagesSub', icon: <IconFileText size={20} /> },
     { value: '8', labelKey: 'home.stats.stakeholdersLabel', subKey: 'home.stats.stakeholdersSub', icon: <IconUsers size={20} /> },
-    { value: '70%', labelKey: 'home.stats.timeLabel', subKey: 'home.stats.timeSub', icon: <IconClock size={20} /> },
-    { value: '24/7', labelKey: 'home.stats.accessLabel', subKey: 'home.stats.accessSub', icon: <IconGlobe size={20} /> },
   ];
 
   const stakeholders = [
@@ -133,7 +134,7 @@ export default function Home() {
           <span className="notice-bar-label">{t('home.latestUpdates')}</span>
           <div className="notice-ticker overflow-hidden flex-1">
             <div className="track whitespace-nowrap">
-              {MOCK_NOTICES.slice(0, 6).map((n) => (
+              {notices.slice(0, 6).map((n) => (
                 <Link key={n.id} to={`/track/${n.appId}`} className="ticker-item">
                   <span className="font-bold">{t(`notifications.type.${NOTICE_TYPE_KEY[n.type] || ''}`)}</span>
                   {n.projectName}
@@ -219,7 +220,7 @@ export default function Home() {
                   <span className="w-2 h-2 rounded-full bg-green animate-pulse"></span>
                   <span className="text-white text-xs font-bold uppercase tracking-wider">{t('home.hero.liveDistrict')}</span>
                 </div>
-                <span className="text-white/40 text-[10px]">{t('home.hero.demo')}</span>
+                <span className="text-white/40 text-[10px]">{t('home.hero.live')}</span>
               </div>
 
               <div className="p-5 space-y-4">
@@ -260,7 +261,7 @@ export default function Home() {
                     <span className="font-bold uppercase tracking-wider">{t('home.hero.latestNotice')}</span>
                     <Link to="/notifications" className="text-saffron font-bold hover:underline">{t('home.hero.allNotices')}</Link>
                   </div>
-                  {MOCK_NOTICES.slice(0, 2).map((n) => (
+                  {notices.slice(0, 2).map((n) => (
                     <Link key={n.id} to={`/track/${n.appId}`} className="block text-[10px] text-white/70 hover:text-white truncate transition">
                       <span className="text-saffron font-bold">{n.section}</span> · {n.projectName}
                     </Link>

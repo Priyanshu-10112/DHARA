@@ -1,3 +1,5 @@
+import { dataSeedId } from './corridorId';
+
 // Compensation & R&R estimation per LARR Act 2013.
 //
 // Model: market value (circle rate per project type) + s.30 solatium (100%)
@@ -120,9 +122,9 @@ export function buildIndividualAwards(app) {
     const structure = Math.round(marketValue * 0.08);            // s.29
     const solatium = Math.round((marketValue + structure) * 1.0); // s.30
     const interest = Math.round(marketValue * 0.12 * 0.75);      // s.31(2)
-    const h = _hash(`${app.id}:owner:${i}`);
+    const h = _hash(`${dataSeedId(app.id)}:owner:${i}`);
     const khasra = 100 + (h % 900);
-    const rawId = app.id.replace(/[^a-z0-9]/gi, '').slice(-8).toUpperCase();
+    const rawId = dataSeedId(app.id).replace(/[^a-z0-9]/gi, '').slice(-8).toUpperCase();
     return {
       owner: OWNER_NAMES[i % OWNER_NAMES.length],
       khasra: String(khasra),

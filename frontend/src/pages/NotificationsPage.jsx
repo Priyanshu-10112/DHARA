@@ -1,3 +1,4 @@
+import { useCases } from '../services/useCases';
 /**
  * Notifications & Documents — Public page (v4 Part A #4)
  * All published notices: Preliminary, Declarations, Awards, SIA reports,
@@ -5,12 +6,12 @@
  */
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { NOTICE_TYPES, NOTICE_TYPE_KEY, NOTICE_STATUS_KEY, allNotices, filterNotices } from '../mock/notifications';
+import { NOTICE_TYPES, NOTICE_TYPE_KEY, NOTICE_STATUS_KEY, noticesForApp } from '../mock/notifications';
 import PageHeader from '../components/ui/PageHeader';
 import { USE_APPLICATION_API } from '../config/env';
 import PublicNotices from './PublicNotices';
 import { useLanguage } from '../components/i18n/LanguageProvider';
-import { DEMO_ID, getDemoSelectedParcel } from '../mock/demoScenario';
+import { DEMO_ID, DEMO_LANDOWNER_PARCEL, getDemoSelectedParcel } from '../mock/demoScenario';
 
 const TYPE_BADGE = {
   'Preliminary Notification': 'bg-brand-100 text-brand-700',
@@ -43,10 +44,11 @@ function MockNotificationsPage() {
   // Public view: only show Published, Approved, or Executed notices.
   // Drafts and internal notices must not appear publicly.
   // TODO (Backend): Filter by publication status server-side.
-  const rows = filterNotices({ search: query, type: activeType })
-    .filter((n) => ['Published', 'Approved', 'Executed', 'In Effect'].includes(n.status));
-  const allRows = allNotices()
-    .filter((n) => ['Published', 'Approved', 'Executed', 'In Effect'].includes(n.status));
+  const allRows = useCases(false).flatMap(noticesForApp)
+    .filter(n => ['Published','Approved','Executed','In Effect'].includes(n.status));
+  const q = query.trim().toLowerCase();
+  const rows = allRows.filter(n => (activeType === 'all' || n.type === activeType) &&
+    [n.projectName,n.type,n.section,n.description,n.id,n.district,n.state].some(value=>String(value || '').toLowerCase().includes(q)));
 
   return (
     <div className="min-h-[80vh] bg-slate-50">
@@ -100,21 +102,18 @@ function MockNotificationsPage() {
         {landownerMode && (
           <div className="mt-4 rounded-2xl border border-saffron/40 bg-gradient-to-r from-saffron/15 to-orange-500/10 p-5">
             <p className="text-xs font-extrabold text-saffron-dark">
-              📋 {t('notifications.landowner.title') || 'Notice: Land within Acquisition Area'}
+              📋 {t('notifications.landowner.title')}
             </p>
             <p className="text-xs text-slate-600 mt-1">
-              {t('notifications.landowner.desc') || 'A parcel associated with your search falls within a notified acquisition corridor.'}{' '}
-              Khasra {landownerParcel?.khasra ?? 'UJJ/127'} · ULPIN {landownerParcel?.ulpin ?? '29DEMOUJJAIN127'} · {landownerParcel?.village ?? 'Ujjain Ghati'}, {landownerParcel?.district ?? 'Indore'}
-            </p>
-            <p className="text-[10px] text-amber-700 mt-1.5 font-medium">
-              ⚠ {t('notifications.landowner.demoNote') || 'Demo data — not an official government notice.'}
+              {t('notifications.landowner.desc')}{' '}
+              Khasra {landownerParcel?.khasra ?? 'UJJ/127'} · ULPIN {landownerParcel?.ulpin ?? DEMO_LANDOWNER_PARCEL.ulpin} · {landownerParcel?.village ?? 'Ujjain Ghati'}, {landownerParcel?.district ?? 'Indore'}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Link to="/map?state=MP&city=IND&align=DEMO_IND_UJJAIN_001" className="inline-flex items-center gap-1 text-xs font-bold text-navy bg-white border border-slate-200 hover:bg-slate-50 rounded-lg px-3 py-1.5">
-                🗺️ {t('notifications.landowner.viewOnMap') || 'View on GIS Map'}
+              <Link to={`/map?state=MP&city=IND&align=${DEMO_ID}`} className="inline-flex items-center gap-1 text-xs font-bold text-navy bg-white border border-slate-200 hover:bg-slate-50 rounded-lg px-3 py-1.5">
+                🗺️ {t('notifications.landowner.viewOnMap')}
               </Link>
               <Link to={`/track/${DEMO_ID}`} className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 hover:underline">
-                {t('notifications.landowner.viewProject') || 'View Acquisition Project'}
+                {t('notifications.landowner.viewProject')}
               </Link>
             </div>
           </div>

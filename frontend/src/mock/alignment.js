@@ -1,14 +1,6 @@
-// Deterministic road-corridor alignment generator for the KMZ demo flow.
-//
-// The uploaded KMZ/KML file is only a *trigger* — its actual contents are never
-// parsed. The alignment geometry is generated deterministically from the
-// application id so the same project always renders the same road, making it
-// safe across reloads without any external API.
-//
-// Uses the same FNV-1a / mulberry32 PRNG pattern as parcelFactory.js so the
-// codebase stays stylistically consistent.
-
-import { STATES, DISTRICTS } from './states';
+// Sample corridor generator used only by the built-in demonstration project.
+import { DISTRICTS } from './states';
+import { dataSeedId } from './corridorId';
 
 // ── PRNG (copied from parcelFactory for independence) ───────────────────────
 function fnv1a(str) {
@@ -57,7 +49,7 @@ function pointLineDist(p, a, b) {
  * @returns {{ type:'Feature', properties:{projectId:string, projectName:string}, geometry:{type:'LineString', coordinates:number[][]} }}
  */
 export function buildAlignmentGeometry(app) {
-  const seed = fnv1a(String(app.id));
+  const seed = fnv1a(String(dataSeedId(app.id)));
   const rand = mulberry32(seed);
 
   // Resolve district centre as the corridor anchor.
@@ -114,7 +106,7 @@ export function buildAlignmentGeometry(app) {
  * @returns {number[][]}  [[minLng,minLat],[maxLng,maxLat]]
  */
 export function alignmentBounds(feature) {
-  const coords = feature?.geometry?.coordinates ?? [];
+  const coords = feature?.geometry?.type === 'MultiLineString' ? feature.geometry.coordinates.flat() : feature?.geometry?.coordinates ?? [];
   if (coords.length === 0) return null;
   let minLng = Infinity, minLat = Infinity;
   let maxLng = -Infinity, maxLat = -Infinity;
@@ -145,6 +137,10 @@ export function tagAffectedParcels(
   projectName,
   widthDeg = 0.004,
 ) {
+  if (corridor?.geometry?.type === 'MultiLineString') {
+    for (const line of corridor.geometry.coordinates) tagAffectedParcels(features,{geometry:{type:'LineString',coordinates:line}},projectId,projectName,widthDeg);
+    return;
+  }
   const segs = corridor?.geometry?.coordinates ?? [];
   if (segs.length < 2) return;
 
@@ -170,84 +166,4 @@ export function tagAffectedParcels(
       }
     }
   }
-}
-
-// ── KMZ preset auto-fill ─────────────────────────────────────────────────────
-
-const VILLAGE_NAMES = [
-  'Khandwa', 'Mandla', 'Sehore', 'Vidisha', 'Raisen', 'Narsinghpur',
-  'Hoshangabad', 'Betul', 'Harda', 'Dewas', 'Ujjain', 'Rajgarh',
-  'Shajapur', 'Dhar', 'Jhabua', 'Barwani', 'Khargone', 'Burhanpur',
-  'Khandwa', 'Harda', 'Chhindwara', 'Narmadapuram', 'Pipariya',
-];
-
-const TEHSIL_NAMES = [
-  'Bhopal', 'Sehore', 'Vidisha', 'Raisen', 'Mandla', 'Narsinghpur',
-  'Hoshangabad', 'Betul', 'Harda', 'Dewas', 'Ujjain', 'Shajapur',
-];
-
-const APPLICANT_NAMES = [
-  'Arjun Mehta', 'Priya Sharma', 'Vikram Patel', 'Sunita Devi',
-  'Rajesh Kumar', 'Anita Verma', 'Suresh Singh', 'Meena Gupta',
-];
-
-const PIA_NAMES = [
-  'NHAI — National Highways Authority of India',
-  'MP Rajya Setu Nigam Ltd.',
-  'Central Public Works Department (CPWD)',
-  'NHIDCL',
-];
-
-/**
- * Generate a realistic preset form from a KMZ/KML file.
- * The preset is seeded from the filename so uploading the same file twice
- * always produces the same result, but different files produce varied data.
- *
- * @param {{ name: string, size: number }} file
- * @returns {{ [key: string]: string|number }}
- */
-export function generatePresetFromKMZ(file) {
-  const seed = fnv1a(file.name.toLowerCase());
-  const rand = mulberry32(seed);
-
-  const pick = (arr) => arr[Math.floor(rand() * arr.length)];
-
-  // Resolve a district in Madhya Pradesh
-  const mpDistricts = DISTRICTS.filter((d) => d.state === 'MP');
-  const district = pick(mpDistricts);
-
-  // Capitalize project type for CIRCLE_RATE_PER_TYPE keys
-  const types = ['highway', 'railway', 'irrigation', 'industrial'];
-  const projectType = pick(types);
-
-  // Derive a clean project name from the filename
-  const baseName = file.name
-    .replace(/\.(kmz|kml)$/i, '')
-    .replace(/[_-]+/g, ' ')
-    .trim();
-  const projectName = baseName.charAt(0).toUpperCase() + baseName.slice(1);
-
-  // Area derived from file size (larger file → more land, loosely)
-  const areaAcres = Math.round((file.size / 1024 / 8) * (0.8 + rand() * 0.6) * 10) / 10;
-
-  return {
-    // Project
-    projectName: projectName || 'Highway Corridor',
-    projectType,
-    purpose: `${projectType.charAt(0).toUpperCase() + projectType.slice(1)} construction and widening — national infrastructure initiative`,
-    estimatedCost: String(Math.round(areaAcres * (400 + rand() * 300)) * 1000), // ₹/acre
-    // Land
-    state: 'MP',
-    district: district.code,
-    tehsil: pick(TEHSIL_NAMES),
-    village: pick(VILLAGE_NAMES),
-    khasraNo: `${Math.floor(100 + rand() * 400)}/${Math.floor(1 + rand() * 15)}`,
-    areaAcres: String(areaAcres),
-    // PIA
-    piaName: pick(PIA_NAMES),
-    piaContact: `+91 ${7000000000 + Math.floor(rand() * 999999999)}`,
-    piaEmail: `project.${Math.floor(1000 + rand() * 9000)}@nhai.gov.in`,
-    siaConducted: rand() > 0.2 ? 'yes' : 'no',
-    publicHearingDate: '',
-  };
 }

@@ -1,9 +1,12 @@
+import { currentUser } from './services/workflow';
 import { Suspense, lazy, useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Outlet, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { USE_APPLICATION_API, WORKFLOW_REVIEW_ROLES } from './config/env';
 import ApplicationList from './components/application/ApplicationList';
 import ApplicationReport from './components/application/ApplicationReport';
 import Navbar from './components/layout/Navbar';
+import CaseData from './components/layout/CaseData';
+import { USE_MOCK } from './config/env';
 import Footer from './components/layout/Footer';
 import ScrollToTop from './components/ScrollToTop';
 import { ToastProvider } from './components/ui/Toast';
@@ -140,7 +143,7 @@ function Layout() {
       <main id="main" className="flex-1">
         {restoring ? <PageLoader /> : <Outlet />}
       </main>
-      <Footer />
+      <Footer role={user.role} />
       <ChatbotWidget />
     </div>
   );

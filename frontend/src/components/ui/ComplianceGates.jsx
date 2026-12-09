@@ -17,7 +17,7 @@ function gateStatus(gate, compliance) {
   return 'upcoming';
 }
 
-export default function ComplianceGates({ app, onSatisfy }) {
+export default function ComplianceGates({ app, onSatisfy, canSatisfy }) {
   const { t } = useLanguage();
   if (!app) return null;
   const applicable = GATE_DEFS.filter((g) => g.applies(app));
@@ -46,7 +46,7 @@ export default function ComplianceGates({ app, onSatisfy }) {
 
       <div className="space-y-4">
         {applicable.map((gate) => {
-          const status = gateStatus(gate, app.compliance);
+          const status = gate.stageIndex > app.stageIndex ? 'upcoming' : gateStatus(gate, app.compliance);
           const entry = app.compliance?.[gate.key];
 
           return (
@@ -68,14 +68,14 @@ export default function ComplianceGates({ app, onSatisfy }) {
               </ul>
 
               <div className="text-[10px] text-slate-400 flex items-center gap-3 mb-2">
-                <span>{t('gates.ref', { ref: entry?.reference || gate.reference })}</span>
+                {entry?.reference && <span>{t('gates.ref', { ref: entry.reference })}</span>}
                 {entry?.clearedAt && (
                   <span className="text-green-600">{t('gates.clearedAt', { date: new Date(entry.clearedAt).toLocaleDateString('en-IN') })}</span>
                 )}
                 {/* satisfiedBy (officer name) intentionally not shown on public view */}
               </div>
 
-              {status === 'pending' && typeof onSatisfy === 'function' && (
+              {status === 'pending' && gate.stageIndex === app.stageIndex && (!canSatisfy || canSatisfy(gate.key)) && typeof onSatisfy === 'function' && (
                 <button
                   onClick={() => onSatisfy(gate.key)}
                   className="mt-1 text-xs font-semibold px-3 py-1.5 rounded bg-navy text-white hover:bg-navy/90 transition-colors"

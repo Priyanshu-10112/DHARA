@@ -1,10 +1,12 @@
+import { useCases } from '../services/useCases';
+import { currentUser } from '../services/workflow';
 // Compensation & R&R breakdown — LARR Act 2013, Third & Fourth Schedules.
 // s.26: market value determination; s.29: structure value; s.30: solatium (100%);
 // s.31(2): R&R award; s.37(3): compensation awarded to each individual is a
 // mandatory public disclosure; s.77: payment / deposit of compensation.
-import { useState, useEffect } from 'react';
+import { USE_MOCK } from '../config/env';
+import { MOCK_APPLICATIONS } from '../mock/applications';
 import { useParams, Link } from 'react-router-dom';
-import { getApplication } from '../services/applicationService';
 import { buildCompensationPlan, RNR_STATUS_STYLE, buildIndividualAwards } from '../mock/compensation';
 import { ROLE_DASHBOARD } from '../mock/users';
 import PageHeader from '../components/ui/PageHeader';
@@ -15,23 +17,15 @@ const FMT = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 export default function CompensationPage() {
   const { id } = useParams();
   const { t } = useLanguage();
-  const [app, setApp] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    getApplication(id).then((data) => {
-      setApp(data);
-      setLoading(false);
-    });
-  }, [id]);
-
-  if (loading) return <div className="flex justify-center py-12">{t('compensation.loading')}</div>;
+  const app = useCases(false).find(a=>a.id===id);
   if (!app) return <div className="p-6 text-center text-slate-500">{t('compensation.notFound')}</div>;
 
-  const plan = buildCompensationPlan(app);
-  const awards = buildIndividualAwards(app); // s.37(3) public disclosure
-  const home = ROLE_DASHBOARD[JSON.parse(localStorage.getItem('user') || '{}').role] || '/';
+  const sample = USE_MOCK && (app.sample ?? MOCK_APPLICATIONS.some(a => a.id === app.id));
+  const plan = app.compensationPlan || (USE_MOCK ? buildCompensationPlan(app) : null);
+  const awards = app.individualAwards || (sample ? buildIndividualAwards(app) : []); // s.37(3) public disclosure
+  const home = ROLE_DASHBOARD[currentUser().role] || '/';
 
+  if (!plan) return <section className="p-6"><h1>{t('compensation.title')}</h1><p>{t('work.noAwards')}</p><Link to={'/track/' + id}>{t('compensation.back')}</Link></section>;
   return (
     <div className="min-h-[80vh] bg-slate-50">
       <PageHeader
@@ -46,6 +40,7 @@ export default function CompensationPage() {
           publicly displayed along with the market value of the land. */}
       <div className="px-4 sm:px-6 lg:px-8 pb-6 max-w-6xl mx-auto">
 
+      {USE_MOCK && <p className="mb-4 rounded bg-amber-50 p-3 text-sm">{t('work.estimatedAmounts')}</p>}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left — breakdown table */}
         <div className="lg:col-span-2 space-y-6">
@@ -159,7 +154,7 @@ export default function CompensationPage() {
           </div>
           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-saffron/15 text-saffron-dark">{t('compensation.individuals.mandatory')}</span>
         </div>
-        <div className="overflow-x-auto">
+        {awards.length === 0 ? <p className="p-5">{t('work.noAwards')}</p> : <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500 border-b border-slate-200">
               <tr>
@@ -206,7 +201,7 @@ export default function CompensationPage() {
               </tr>
             </tfoot>
           </table>
-        </div>
+        </div>}
       </div>
       </div>
     </div>

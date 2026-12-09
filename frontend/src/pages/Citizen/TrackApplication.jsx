@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { progressPercent } from '../../services/workflow';
+import { currentUser } from '../../services/workflow';
 import { useParams, Link, useLocation } from 'react-router-dom';
-import { getApplication } from '../../services/applicationService';
+import { useCases } from '../../services/useCases';
+import { canViewCase } from '../../services/workflow';
 import { MOCK_STAGES } from '../../mock/stages';
 import { ROLE_DASHBOARD } from '../../mock/users';
-import { hasPendingGates } from '../../mock/complianceGates';
+import { pendingGateForAdvance } from '../../mock/complianceGates';
 import { districtForProject, ulpinForApp } from '../../mock/parcelProjects';
 import { noticesForApp, NOTICE_TYPE_KEY } from '../../mock/notifications';
 import ActivityLog from '../../components/ui/ActivityLog';
@@ -29,22 +31,12 @@ const STAGE_ICONS = [
 export default function TrackApplication() {
   const { id } = useParams();
   const location = useLocation();
-  const [app, setApp] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const app = useCases(false).find(a => a.id === id);
   const { t } = useLanguage();
-
-  useEffect(() => {
-    getApplication(id).then((data) => {
-      setApp(data);
-      setLoading(false);
-    });
-  }, [id]);
-
-  if (loading) return <div className="flex justify-center py-12">{t('common.loading')}</div>;
   if (!app) return <div className="p-6 text-center text-slate-500">{t('track.detail.notFound')}</div>;
 
-  const home = ROLE_DASHBOARD[JSON.parse(localStorage.getItem('user') || '{}').role] || '/';
-  const dueGates = hasPendingGates(app);
+  const home = ROLE_DASHBOARD[currentUser().role] || '/';
+  const dueGates = !app.closedAt && app.currentStage !== 'rejected' && pendingGateForAdvance(app);
   const tab = location.pathname.endsWith('/compensation') ? 'compensation' : 'track';
 
   return (
@@ -55,7 +47,7 @@ export default function TrackApplication() {
           <>
             {app.district}, {app.state} · {t('track.detail.submitted', { date: new Date(app.appliedAt).toLocaleDateString() })}
             {' · '}
-            <Link to={`/map?state=${app.state}&city=${districtForProject(app.id).city}`}
+            <Link to={`/map?state=${app.state}&city=${app.districtCode || districtForProject(app.id).city}`}
               className="text-navy hover:underline font-semibold">
               <IconMapPin size={14} className="inline-block align-middle" /> {t('track.detail.viewOnMap')}
             </Link>
@@ -72,7 +64,9 @@ export default function TrackApplication() {
         }
         breadcrumbs={[{ label: home === '/' ? t('nav.home') : t('nav.dashboard'), to: home }, { label: `#${id.slice(0, 8).toUpperCase()}` }]}
         right={
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            {canViewCase(currentUser(), app) && <Link className="btn-gov-primary" to={`/officer/cases/${app.id}`}>{t('work.open')}</Link>}
+            {app.currentStage === 'rejected' && <span>{t('work.rejected')}</span>}
             <Link to={`/track/${app.id}/compensation`} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               tab === 'compensation' ? 'bg-navy text-white shadow' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
             }`}>
@@ -95,7 +89,7 @@ export default function TrackApplication() {
         </div>
         <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
           <div className="h-full bg-gradient-to-r from-brand-500 to-green-500 rounded-full transition-all duration-500"
-               style={{ width: `${((app.stageIndex + 1) / 11) * 100}%` }} />
+               style={{ width: `${progressPercent(app)}%` }} />
         </div>
       </div>
 
@@ -137,8 +131,8 @@ export default function TrackApplication() {
         <h2 className="text-lg font-semibold text-slate-900 mb-6">{t('track.detail.workflowTitle')}</h2>
         <div className="relative">
           {MOCK_STAGES.map((stage, i) => {
-            const isCompleted = i < app.stageIndex;
-            const isCurrent = i === app.stageIndex;
+            const isCompleted = !!app.closedAt || i < app.stageIndex;
+            const isCurrent = !app.closedAt && app.currentStage !== 'rejected' && i === app.stageIndex;
             const isFuture = i > app.stageIndex;
 
             return (
@@ -189,16 +183,16 @@ export default function TrackApplication() {
           </h3>
           <div className="mt-3 flex items-center gap-3">
             <span className={`w-11 h-11 rounded-xl flex items-center justify-center text-xl ${
-              app.stageIndex >= 10 ? 'bg-green/10' : 'bg-amber-100'
+              app.closedAt ? 'bg-green/10' : 'bg-amber-100'
             }`}>
-              {app.stageIndex >= 10 ? <IconCheckCircle size={22} /> : <IconMapPin size={22} />}
+              {app.closedAt ? <IconCheckCircle size={22} /> : <IconMapPin size={22} />}
             </span>
             <div>
-              <p className={`text-sm font-bold ${app.stageIndex >= 10 ? 'text-green' : 'text-amber-700'}`}>
-                {app.stageIndex >= 10 ? t('track.detail.possession.taken') : t('track.detail.possession.notTaken')}
+              <p className={`text-sm font-bold ${app.closedAt ? 'text-green' : 'text-amber-700'}`}>
+                {app.closedAt ? t('track.detail.possession.taken') : t('track.detail.possession.notTaken')}
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                {app.stageIndex >= 10
+                {app.closedAt
                   ? t('track.detail.possession.takenDesc')
                   : app.stageIndex >= 7
                     ? t('track.detail.possession.afterComp')
@@ -262,7 +256,7 @@ export default function TrackApplication() {
 
       {/* Dynamic Activity Log */}
       <div className="mt-6">
-        <ActivityLog entries={app.activity} />
+        <ActivityLog entries={app.activity.filter(e => e.stage !== 'Manual update' || e.publicMilestone)} />
       </div>
       </div>
     </div>

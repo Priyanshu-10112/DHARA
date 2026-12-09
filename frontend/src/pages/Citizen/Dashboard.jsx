@@ -1,8 +1,8 @@
+import { progressPercent } from '../../services/workflow';
 import { Link } from 'react-router-dom';
 import PageHeader from '../../components/ui/PageHeader';
 import { useState, useEffect } from 'react';
 import { getMyApplications } from '../../services/applicationService';
-import { MOCK_STAGES } from '../../mock/stages';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
 export default function Dashboard() {
@@ -44,8 +44,8 @@ export default function Dashboard() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           {[
             { label: t('dashboard.statTotal'), value: applications.length, icon: '📊', color: 'text-navy' },
-            { label: t('dashboard.statInProgress'), value: applications.filter((a) => a.stageIndex < 10).length, icon: '🔄', color: 'text-amber-600' },
-            { label: t('dashboard.statCompleted'), value: applications.filter((a) => a.stageIndex >= 10).length, icon: '✅', color: 'text-green' },
+            { label: t('dashboard.statInProgress'), value: applications.filter((a) => !a.closedAt && a.currentStage !== 'rejected').length, icon: '🔄', color: 'text-amber-600' },
+            { label: t('dashboard.statCompleted'), value: applications.filter((a) => a.closedAt).length, icon: '✅', color: 'text-green' },
             { label: t('dashboard.statAvg'), value: t('dashboard.statAvgDays'), icon: '⏱️', color: 'text-blue-600' },
           ].map((stat, i) => (
             <div key={i} className="card-gov p-4">
@@ -109,7 +109,7 @@ export default function Dashboard() {
                     <div className="hidden sm:block text-right">
                       <div className="text-xs text-slate-400 mb-1">{t('dashboard.stageLabel')} {app.stageIndex + 1}/11</div>
                       <div className="w-32 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-gradient-to-r from-navy to-green rounded-full transition-all" style={{ width: `${((app.stageIndex + 1) / 11) * 100}%` }} />
+                        <div className="h-full bg-gradient-to-r from-navy to-green rounded-full transition-all" style={{ width: `${progressPercent(app)}%` }} />
                       </div>
                     </div>
                     <div className="text-navy group-hover:translate-x-1 transition-transform">

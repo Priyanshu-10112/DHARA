@@ -19,7 +19,7 @@ const STAGE_ACTIONS = {
   award_compensation: 'Land Acquisition Award and R&R Award declared',
   payment: 'Compensation and R&R entitlements disbursed; receipts generated',
   rr_implementation: 'Resettlement and rehabilitation benefits delivered',
-  possession_execution: 'Possession taken under Section 38; land handed over to PIA',
+  possession_execution: 'Case entered the possession and handover stage',
 };
 
 const STAGE_ACTOR_OVERRIDES = {
@@ -78,13 +78,14 @@ export function buildActivity(app) {
  * Append an event to an application's live activity trail.
  * Mutates `app.activity` in place (service layer owns the object).
  */
-export function pushActivity(app, { actor, role = '', action }) {
+export function pushActivity(app, { actor, role = '', action, publicMilestone = false }) {
   if (!app.activity) app.activity = [];
   app.activity.push({
     time: new Date().toISOString(),
     actor,
     role,
     stage: 'Manual update',
+    publicMilestone,
     action,
   });
 }

@@ -1,40 +1,34 @@
+import { ownsStage, officeLabels, stageRoles } from '../../services/workflow';
+import { useCases } from '../../services/useCases';
+import CaseQueue from '../../components/stage/CaseQueue';
+import { currentUser } from '../../services/workflow';
 /**
  * LAO Dashboard — Land Acquisition Officer
  * Cases process karo: notifications, objections, enquiry, award, compensation.
  * Next-stage actions direct is dashboard se available hain.
  */
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getMyApplications, advanceApplication } from '../../services/applicationService';
 import { MOCK_STAGES } from '../../mock/stages';
-import { hasPendingGates } from '../../mock/complianceGates';
-import { summarize } from '../../mock/earlyWarning';
-import { useToast } from '../../components/ui/Toast';
+import { pendingGateForAdvance as hasPendingGates } from '../../mock/complianceGates';
+import { computeEarlyWarning, summarize } from '../../mock/earlyWarning';
 import KpiCard from '../../components/ui/KpiCard';
 import SectionHeader from '../../components/ui/SectionHeader';
 import PageHeader from '../../components/ui/PageHeader';
 import { IconFolder, IconClock, IconScroll, IconAlertTriangle, IconLock, IconSatellite } from '../../components/ui/Icons';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
-const STAGE_ACTIONS = [
-  'land_identification', 'sia_public_hearing', 'statutory_notifications',
-  'objections_hearing', 'declaration_measurement', 'enquiry_valuation',
-  'award_compensation', 'payment', 'rr_implementation',
-];
+
 
 export default function LAODashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const { t } = useLanguage();
-  const [cases, setCases] = useState([]);
+  const cases = useCases();
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [advancing, setAdvancing] = useState(null);
-  const toast = useToast();
 
-  useEffect(() => {
-    getMyApplications().then(setCases);
-  }, []);
+
 
   const projectTypes = [...new Set(cases.map((c) => c.projectType))];
 
@@ -56,18 +50,7 @@ export default function LAODashboard() {
     );
   });
 
-  const handleAdvance = async (id) => {
-    setAdvancing(id);
-    const res = await advanceApplication(id);
-    if (!res.ok) {
-      toast(t('laoDashboard.toast.blocked', { id: id.slice(0, 6).toUpperCase(), reason: res.reason }), 'warn');
-    } else {
-      toast(t('laoDashboard.toast.advanced', { id: id.slice(0, 6).toUpperCase() }), 'success');
-    }
-    const updated = await getMyApplications();
-    setCases(updated);
-    setAdvancing(null);
-  };
+
 
   return (
     <div className="min-h-[80vh] bg-slate-50">
@@ -106,11 +89,12 @@ export default function LAODashboard() {
         {/* KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <KpiCard label={t('laoDashboard.kpi.totalCases')} value={cases.length} icon={<IconFolder size={18} />} tone="navy" />
-          <KpiCard label={t('laoDashboard.kpi.pendingAction')} value={cases.filter(c => c.stageIndex <= 3).length} icon={<IconClock size={18} />} tone="amber" />
+          <KpiCard label={t('laoDashboard.kpi.pendingAction')} value={cases.filter(c => ownsStage(user,c) && !c.query).length} icon={<IconClock size={18} />} tone="amber" />
           <KpiCard label={t('laoDashboard.kpi.awardPending')} value={cases.filter(c => c.stageIndex === 7).length} icon={<IconScroll size={18} />} tone="purple" />
-          <KpiCard label={t('laoDashboard.kpi.slaBreach')} value={1} icon={<IconAlertTriangle size={18} />} tone="red" />
+          <KpiCard label={t('laoDashboard.kpi.slaBreach')} value={summarize(cases).overdue} icon={<IconAlertTriangle size={18} />} tone="red" />
         </div>
 
+        <CaseQueue />
         {/* Early Warning strip — v5 Part D */}
         <Link to="/early-warning" className="card-gov p-4 flex items-center gap-4 hover:border-navy/40 transition group">
           <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center group-hover:bg-amber-500 group-hover:text-white transition-colors">
@@ -199,7 +183,7 @@ export default function LAODashboard() {
                 )}
                 {filtered.map((c) => {
                   const stage = MOCK_STAGES[c.stageIndex];
-                  const slaOk = c.stageIndex !== 4; // mock: objections stage is breached
+                  const slaOk = computeEarlyWarning(c).status !== 'overdue';
                   return (
                     <tr key={c.id} className="hover:bg-slate-50/50">
                       <td className="px-5 py-4 font-bold text-navy">#{c.id.slice(0,8).toUpperCase()}</td>
@@ -221,18 +205,7 @@ export default function LAODashboard() {
                         )}
                       </td>
                       <td className="px-5 py-4">
-                        {STAGE_ACTIONS.includes(c.currentStage) && c.stageIndex < 10 ? (
-                          <button
-                            onClick={() => handleAdvance(c.id)}
-                            disabled={advancing === c.id}
-                            className="px-3 py-1.5 rounded-lg bg-green/10 text-green text-xs font-semibold hover:bg-green/20 transition disabled:opacity-50"
-                          >
-                            {advancing === c.id ? '...' : `→ ${t('laoDashboard.action.' + c.currentStage)}`}
-                          </button>
-                        ) : (
-                          <span className="text-xs text-slate-300">—</span>
-                        )}
-                      </td>
+                        {c.query ? t('work.query') : officeLabels[stageRoles[c.stageIndex]]}</td>
                       <td className="px-5 py-4 text-right">
                         <Link to={`/officer/cases/${c.id}`} className="text-navy text-xs font-semibold hover:underline">{t('laoDashboard.queue.view')}</Link>
                       </td>

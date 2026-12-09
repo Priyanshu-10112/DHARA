@@ -9,6 +9,7 @@ export const MOCK_STAGES = [
     label: 'Project Initiation',
     description: 'LRB creates project with purpose, scope, DPR, and budget. PIA submits acquisition proposal.',
     owner: 'PIA',
+    responsibleRole: 'lao',
     deadlineHours: 0,
   },
   {
@@ -17,6 +18,7 @@ export const MOCK_STAGES = [
     label: 'Land Identification & Survey',
     description: 'Villages and plots identified. GIS mapping, cadastral overlay, and land survey completed.',
     owner: 'Survey Team',
+    responsibleRole: 'lao',
     deadlineHours: 720,
   },
   {
@@ -25,6 +27,7 @@ export const MOCK_STAGES = [
     label: 'SIA & Public Hearing',
     description: 'Social Impact Assessment conducted. Public hearing held. Expert group appraisal completed.',
     owner: 'SIA Expert',
+    responsibleRole: 'lao',
     deadlineHours: 1440,
   },
   {
@@ -33,6 +36,7 @@ export const MOCK_STAGES = [
     label: 'Statutory Notifications',
     description: 'Preliminary notification issued under Section 11. Published in official gazette and local newspapers.',
     owner: 'Collector',
+    responsibleRole: 'district',
     deadlineHours: 168,
   },
   {
@@ -41,6 +45,7 @@ export const MOCK_STAGES = [
     label: 'Objections & Hearing',
     description: 'Objections received from interested parties. Hearing conducted by LAO. Examination and recommendation made.',
     owner: 'LAO',
+    responsibleRole: 'lao',
     deadlineHours: 720,
   },
   {
@@ -49,6 +54,7 @@ export const MOCK_STAGES = [
     label: 'Declaration & Measurement',
     description: 'Declaration issued under Section 19. Land marked, measured, and surveyed for acquisition.',
     owner: 'LAO',
+    responsibleRole: 'district',
     deadlineHours: 336,
   },
   {
@@ -57,6 +63,7 @@ export const MOCK_STAGES = [
     label: 'Enquiry & Valuation',
     description: 'Claims collected. Enquiry by Collector. Market value of land determined. Compensation assessed.',
     owner: 'FVO',
+    responsibleRole: 'lao',
     deadlineHours: 360,
   },
   {
@@ -65,6 +72,7 @@ export const MOCK_STAGES = [
     label: 'Award & Compensation',
     description: 'Land Acquisition Award and R&R Award determined. Compensation calculated per LARR Act provisions.',
     owner: 'Collector',
+    responsibleRole: 'district',
     deadlineHours: 720,
   },
   {
@@ -73,6 +81,7 @@ export const MOCK_STAGES = [
     label: 'Payment Disbursement',
     description: 'Compensation and R&R entitlements disbursed to eligible affected persons. Payment receipts generated.',
     owner: 'Finance Authority',
+    responsibleRole: 'district',
     deadlineHours: 720,
   },
   {
@@ -81,6 +90,7 @@ export const MOCK_STAGES = [
     label: 'R&R Implementation',
     description: 'Resettlement and rehabilitation benefits delivered. Livelihood restoration programmes implemented.',
     owner: 'R&R Authority',
+    responsibleRole: 'rr',
     deadlineHours: 1440,
   },
   {
@@ -89,6 +99,7 @@ export const MOCK_STAGES = [
     label: 'Possession & Project Execution',
     description: 'Possession taken under Section 38. Land handed over to PIA. Infrastructure project execution begins.',
     owner: 'PIA',
+    responsibleRole: 'pia',
     deadlineHours: 0,
   },
 ];

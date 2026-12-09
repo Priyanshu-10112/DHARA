@@ -1,258 +1,103 @@
-import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { getApplication, advanceApplication, satisfyGate } from '../../services/applicationService';
-import { MOCK_STAGES } from '../../mock/stages';
-import { GATE_DEFS } from '../../mock/complianceGates';
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { caseAction } from '../../services/applicationService';
+import { useCases } from '../../services/useCases';
+import { canConfirmGate, canReply, currentUser, isOpen, officeLabels, ownsStage, stageRoles } from '../../services/workflow';
+import { saveFiles, downloadFile } from '../../services/attachments';
+import { ROLE_DASHBOARD } from '../../mock/users';
+import { useLanguage } from '../../components/i18n/LanguageProvider';
+import PageHeader from '../../components/ui/PageHeader';
 import ActivityLog from '../../components/ui/ActivityLog';
 import ComplianceGates from '../../components/ui/ComplianceGates';
-import { useToast } from '../../components/ui/Toast';
-import PageHeader from '../../components/ui/PageHeader';
-import { useLanguage } from '../../components/i18n/LanguageProvider';
-
-
-// Demo document index — safe to extend; viewer renders any entry.
-const DOC_META = [
-  { titleKey: 'caseDetail.doc.dpr', file: 'DPR_NH46_2026.pdf', size: '12.4 MB', pages: 284, categoryKey: 'caseDetail.docCat.planning', uploadedBy: 'PIA · NHAI', date: '2026-06-18' },
-  { titleKey: 'caseDetail.doc.sia', file: 'SIA_Report_NH46.pdf', size: '8.9 MB', pages: 142, categoryKey: 'caseDetail.docCat.socialImpact', uploadedBy: 'SIA Expert', date: '2026-07-02' },
-  { titleKey: 'caseDetail.doc.survey', file: 'cadastral_BPL_1232.pdf', size: '4.2 MB', pages: 96, categoryKey: 'caseDetail.docCat.gis', uploadedBy: 'Survey Team', date: '2026-07-21' },
-  { titleKey: 'caseDetail.doc.roR', file: 'RoR_Khasra1232.pdf', size: '1.1 MB', pages: 12, categoryKey: 'caseDetail.docCat.legal', uploadedBy: 'Collector Office', date: '2026-08-05' },
-  { titleKey: 'caseDetail.doc.authorization', file: 'PIA_Auth_NHAI.pdf', size: '0.4 MB', pages: 3, categoryKey: 'caseDetail.docCat.administrative', uploadedBy: 'PIA · NHAI', date: '2026-08-30' },
-];
 
 export default function CaseDetail() {
   const { id } = useParams();
+  const app = useCases().find(a => a.id === id);
+  const user = currentUser();
   const { t } = useLanguage();
-  const [app, setApp] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [actionTaken, setActionTaken] = useState(false);
-  const [advanceError, setAdvanceError] = useState(null);
-  const [docView, setDocView] = useState(null);
-  const toast = useToast();
-
-  useEffect(() => {
-    getApplication(id).then((data) => {
-      setApp(data);
-      setLoading(false);
-    });
-  }, [id]);
-
-  const handleAdvance = async () => {
-    setAdvanceError(null);
-    setActionTaken(true);
-    const res = await advanceApplication(id);
-    if (!res.ok) {
-      const gate = GATE_DEFS.find((g) => g.key === res.reason);
-      const msg = gate ? `${gate.section} gate pending — clear it below to advance.` : 'Cannot advance this case.';
-      setAdvanceError(msg);
-      toast(`🔒 ${t('caseDetail.toast.gateBlocked')}: ${msg}`, 'warn');
-      setActionTaken(false);
-      return;
-    }
-    const updated = await getApplication(id);
-    setApp(updated);
-    setActionTaken(false);
-    toast(t('caseDetail.toast.advanced'), 'success');
-  };
-
-  const handleSatisfy = async (gateKey) => {
-    const res = await satisfyGate(id, gateKey);
-    if (!res.ok) return;
-    const gate = GATE_DEFS.find((g) => g.key === gateKey);
-    const updated = await getApplication(id);
-    setApp(updated);
-    setAdvanceError(null);
-    toast(`${gate?.section || gateKey} ${t('caseDetail.toast.gateSatisfied')}`, 'success');
-  };
-
-  if (loading) return <div className="flex justify-center py-12">{t('caseDetail.loading')}</div>;
-  if (!app) return <div className="p-6 text-center text-slate-500">{t('caseDetail.notFound')}</div>;
-
-  return (
-    <div className="min-h-[80vh] bg-slate-50">
-      <PageHeader
-        title={t('caseDetail.header.title', { id: id.slice(0, 8).toUpperCase() })}
-        subtitle={`${app.district}, ${app.state} · ${t(`projectType.${app.projectType.toLowerCase()}`)}`}
-        breadcrumbs={[{ label: t('caseDetail.header.officerDashboard'), to: '/officer' }, { label: t('caseDetail.header.caseId', { id: id.slice(0, 8).toUpperCase() }) }]}
-        right={<span className={`px-3 py-1 rounded-lg text-xs font-bold ${app.stageIndex >= 9 ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>{t(`track.stage.${app.stageIndex + 1}`)}</span>}
-      />
-
-      <div className="p-6 max-w-6xl mx-auto">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Details */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Land Info */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-3">{t('caseDetail.landDetails')}</h2>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <Row label={t('caseDetail.land.khasra')} value={app.khasraNo} />
-              <Row label={t('caseDetail.land.khata')} value={app.khataNo} />
-              <Row label={t('caseDetail.land.village')} value={app.village} />
-              <Row label={t('caseDetail.land.tehsil')} value={app.tehsil} />
-            </div>
+  const [action, setAction] = useState('');
+  const [note, setNote] = useState('');
+  const [due, setDue] = useState('');
+  const [assignee, setAssignee] = useState('district');
+  const [files, setFiles] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!app) return <p className="p-6">{t('work.outside')}</p>;
+  const owner = ownsStage(user, app);
+  const canDecide = owner && !app.query;
+  async function apply(type, extra = {}) {
+    setBusy(true); setError('');
+    try {
+      const documents = type === 'reply' ? await saveFiles(files) : [];
+      const res = await caseAction(id, type, {stage:app.stageIndex, note, due, assignee, files:documents, ...extra});
+      if (!res.ok) {
+        const reason = {s19_2:'work.declarationGate', s38:'work.possessionCheck', s41_3:'work.consultationGate', rr_pending:'work.rrPending', rr_scheme_pending:'work.schemePending', deposit_pending:'work.depositPending'}[res.reason];
+        setError(t(reason || 'work.blocked'));
+        return;
+      }
+      setAction(''); setNote(''); setFiles([]);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  const actionButton = (type, label) => <button className="btn-gov-primary" disabled={busy} onClick={() => { setAction(type); setError(''); setNote(''); }}>{t(label)}</button>;
+  return <div>
+    <PageHeader title={app.projectName} subtitle={app.district + ', ' + app.state + ' · ' + app.id}
+      breadcrumbs={[{label:t('nav.dashboard'),to:ROLE_DASHBOARD[user.role]}, {label:t('work.case')}]} />
+    <main className="max-w-6xl mx-auto p-5 grid md:grid-cols-3 gap-5 items-start">
+      <div className="md:col-span-2 space-y-5">
+        <section className="card-gov p-5 space-y-3">
+          <h2 className="font-bold">{t('caseDetail.landDetails')}</h2>
+          <p>{app.village} · {t('caseDetail.land.khasra')} {app.khasraNo} · {app.landAreaAcres} ac</p>
+          <p>{app.lrbOrg} → {app.piaOrg}</p>
+          <p>{t('work.stage')} · {t('track.stage.' + (app.stageIndex + 1))} · {officeLabels[stageRoles[app.stageIndex]]}</p>
+          {app.closedAt && <strong>{t('common.completed')} · {new Date(app.closedAt).toLocaleDateString()}</strong>}
+          {app.currentStage === 'rejected' && <p>{t('work.rejected')} · {app.rejectionReason}</p>}
+          {app.query && <p className="rounded bg-amber-50 p-3">{t('work.query')} · {app.query.note}</p>}
+          {app.interventions.map(item => <div key={item.id || item.at} className="rounded border border-slate-200 p-3 text-sm">
+            <p>{item.by} → {officeLabels[item.assignee]} · {item.due} · {item.note}</p>
+            {item.completedAt ? <p className="text-green">{t('common.completed')} · {item.completedBy}</p>
+              : isOpen(app) && user.role === item.assignee && <button disabled={busy} className="text-navy underline" onClick={() => apply('complete-intervention', {id:item.id || item.at})}>{t('work.completeInstruction')}</button>}
+          </div>)}
+          <div className="flex flex-wrap gap-4 text-navy underline">
+            <Link to={'/track/' + id}>{t('nav.track')}</Link><Link to={'/track/' + id + '/compensation'}>{t('caseDetail.compensation')}</Link>
+            <Link to={'/grievances/' + id}>{t('track.detail.grievances')}</Link>
+            {['lao','district'].includes(user.role) && <Link to="/field">{t('footer.fieldVerification')}</Link>}
+            {user.role === 'rr' && <Link to="/dashboard/rr">{t('rrDashboard.title')}</Link>}
           </div>
-
-          {/* Applicant */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-3">{t('caseDetail.applicant')}</h2>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <Row label={t('caseDetail.applicantName')} value={app.applicantName} />
-              <Row label={t('caseDetail.phone')} value={app.phone} />
-              <Row label={t('caseDetail.email')} value={app.email} />
-              <Row label={t('caseDetail.aadhaar')} value={app.aadhaar ? `****${app.aadhaar.slice(-4)}` : '—'} />
-            </div>
-          </div>
-
-          {/* Acquisition Details */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-3">{t('caseDetail.acquisitionDetails')}</h2>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <Row label={t('caseDetail.projectType')} value={t(`projectType.${app.projectType.toLowerCase()}`)} />
-              <Row label={t('caseDetail.projectName')} value={app.projectName} />
-              <Row label={t('caseDetail.landArea')} value={app.landAreaAcres ? `${app.landAreaAcres} acres` : '—'} />
-              <Row label={t('caseDetail.purpose')} value={app.purpose || '—'} />
-              <Row label={t('caseDetail.scheduledArea')} value={app.scheduledArea ? t('caseDetail.scheduledYes') : 'No'} />
-            </div>
-          </div>
-
-          {/* Documents */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-3">{t('caseDetail.documents')}</h2>
-            <div className="space-y-2">
-              {DOC_META.map((doc, i) => (
-                <button
-                  key={i}
-                  onClick={() => setDocView({ ...doc, i })}
-                  className="w-full flex items-center gap-3 p-2 rounded-lg bg-slate-50 hover:bg-slate-100 transition text-left"
-                >
-                  <span className="text-lg">📄</span>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-slate-700">{t(doc.titleKey)}</p>
-                    <p className="text-xs text-slate-400">{doc.file}</p>
-                  </div>
-                  <span className="text-xs text-brand-600 font-semibold">{t('caseDetail.view')} →</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Activity Log */}
-          <div>
-            <ActivityLog entries={app.activity} />
-          </div>
-        </div>
-
-        {/* Right: Actions */}
-        <div className="space-y-6">
-          {/* Quick Actions */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-4">{t('caseDetail.actions')}</h2>
-            <div className="space-y-3">
-              {advanceError && (
-                <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-800">
-                  🔒 <strong>{t('caseDetail.gateBlocks')}</strong> {advanceError}
-                </div>
-              )}
-              <button
-                onClick={handleAdvance}
-                disabled={actionTaken || app.stageIndex >= 10}
-                className="w-full px-4 py-2.5 rounded-lg bg-green-600 text-white text-sm font-semibold hover:bg-green-700 disabled:opacity-50 transition"
-              >
-                {actionTaken ? t('caseDetail.processing') : t('caseDetail.approveAdvance')}
-              </button>
-              <button className="w-full px-4 py-2.5 rounded-lg bg-amber-500 text-white text-sm font-semibold hover:bg-amber-600 transition">
-                ⚠️ {t('caseDetail.raiseQuery')}
-              </button>
-              <button className="w-full px-4 py-2.5 rounded-lg bg-red-500 text-white text-sm font-semibold hover:bg-red-600 transition">
-                ✗ {t('caseDetail.reject')}
-              </button>
-              <Link
-                to={`/track/${id}/compensation`}
-                className="block w-full text-center px-4 py-2.5 rounded-lg bg-navy text-white text-sm font-semibold hover:bg-navy/90 transition"
-              >
-                💰 {t('caseDetail.compensation')}
-              </Link>
-            </div>
-          </div>
-
-          {/* Compliance Gates */}
-          <ComplianceGates app={app} onSatisfy={handleSatisfy} />
-
-          {/* Stage Progress */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-3">{t('caseDetail.stageProgress')}</h2>
-            <div className="space-y-2">
-              {MOCK_STAGES.map((s, i) => (
-                <div key={i} className={`flex items-center gap-2 text-xs ${i <= app.stageIndex ? 'text-green-700' : 'text-slate-400'}`}>
-                  <span>{i < app.stageIndex ? '✓' : i === app.stageIndex ? '→' : '○'}</span>
-                  <span>{t(`track.stage.${i + 1}`)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        </section>
+        <section className="card-gov p-5">
+          <h2 className="font-bold mb-3">{t('apply.steps.docs')}</h2>
+          {Object.values(app.docs).flat().length === 0 && <p>{t('work.noDocs')}</p>}
+          {Object.values(app.docs).flat().map(doc => <button key={doc.key} className="block text-navy underline py-1" onClick={() => downloadFile(doc).catch(e => setError(e.message))}>{doc.name}</button>)}
+        </section>
+        <ActivityLog entries={app.activity} />
       </div>
-
-      {/* Document viewer modal */}
-      {docView && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 backdrop-blur-sm p-4" onClick={() => setDocView(null)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-fade-in-up" onClick={(e) => e.stopPropagation()}>
-            {/* Simulated document preview */}
-            <div className="bg-navy text-white px-5 py-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-white/60 mb-0.5">{t(docView.categoryKey)} · {docView.file}</p>
-                <h3 className="font-bold">{t(docView.titleKey)}</h3>
-              </div>
-              <button onClick={() => setDocView(null)} className="text-white/70 hover:text-white text-xl leading-none" aria-label={t('a11y.close')}>✕</button>
-            </div>
-            <div className="p-5">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-2 bg-slate-100 border-b border-slate-200 text-xs text-slate-500">
-                  <span>{docView.file}</span>
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-green animate-pulse" /> {t('caseDetail.docVerified')}</span>
-                </div>
-                <div className="px-4 py-8 space-y-3">
-                  <div className="space-y-2">
-                    <div className="h-2.5 w-4/5 bg-slate-200 rounded" />
-                    <div className="h-2.5 w-3/5 bg-slate-200 rounded" />
-                    <div className="h-2.5 w-full bg-slate-200 rounded" />
-                    <div className="h-2.5 w-11/12 bg-slate-200 rounded" />
-                    <div className="h-2.5 w-2/3 bg-slate-200 rounded" />
-                  </div>
-                  <p className="text-[10px] text-slate-400 text-center pt-2">— {t('caseDetail.preview', { pages: docView.pages })} —</p>
-                </div>
-              </div>
-              <dl className="grid grid-cols-2 gap-3 mt-4 text-xs">
-                <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2">
-                  <dt className="text-slate-400">{t('caseDetail.docSize')}</dt><dd className="font-semibold text-slate-800 mt-0.5">{docView.size}</dd>
-                </div>
-                <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2">
-                  <dt className="text-slate-400">{t('caseDetail.docPages')}</dt><dd className="font-semibold text-slate-800 mt-0.5">{docView.pages}</dd>
-                </div>
-                <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2">
-                  <dt className="text-slate-400">{t('caseDetail.uploadedBy')}</dt><dd className="font-semibold text-slate-800 mt-0.5">{docView.uploadedBy}</dd>
-                </div>
-                <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2">
-                  <dt className="text-slate-400">{t('caseDetail.uploadedOn')}</dt><dd className="font-semibold text-slate-800 mt-0.5">{new Date(docView.date).toLocaleDateString('en-IN')}</dd>
-                </div>
-              </dl>
-              <div className="flex gap-2 mt-4">
-                <button className="flex-1 px-4 py-2 rounded-lg bg-navy text-white text-sm font-semibold hover:bg-navy/90 transition" onClick={() => toast(t('caseDetail.toast.downloaded'), 'success')}>⬇ {t('caseDetail.download')}</button>
-                <button className="flex-1 px-4 py-2 rounded-lg border border-slate-200 text-slate-600 text-sm font-semibold hover:bg-slate-50 transition" onClick={() => toast(t('caseDetail.toast.printed'), 'info')}>🖨 {t('caseDetail.print')}</button>
-              </div>
-            </div>
+      <div className="space-y-5">
+        <section className="card-gov p-5 space-y-3">
+          <h2 className="font-bold">{t('caseDetail.actions')}</h2>
+          <div className="flex flex-wrap gap-2">
+            {user.role === 'lrb' && isOpen(app) && app.deposit.required > app.deposit.deposited && <button className="btn-gov-primary" disabled={busy} onClick={()=>apply('deposit')}>{t('lrbDashboard.costDeposit.btn',{amount:app.deposit.required + ' Cr'})}</button>}
+            {user.role === 'district' && isOpen(app) && <label>{t('work.assign')}<select className="block border p-2" value={app.assignedOfficer.endsWith('/deputy') ? 'deputy':'primary'} disabled={busy} onChange={e=>apply('assign',{desk:e.target.value})}><option value="primary">{t('work.lead')}</option><option value="deputy">{t('work.deputy')}</option></select></label>}
+            {canDecide && <button className="btn-gov-saffron" disabled={busy} onClick={() => apply('advance')}>{t(app.stageIndex === 10 ? 'work.handover' : 'caseDetail.approveAdvance')}</button>}
+            {canDecide && ['lao','district'].includes(user.role) && <>{actionButton('query','caseDetail.raiseQuery')}{actionButton('reject','caseDetail.reject')}</>}
+            {canReply(user, app) && actionButton('reply','work.reply')}
+            {user.role === 'district' && isOpen(app) && app.scheme.collectorReview === 'pending' && <button className="btn-gov-primary" disabled={busy} onClick={() => apply('scheme-review')}>{t('work.reviewScheme')}</button>}
+            {isOpen(app) && ['state','central'].includes(user.role) && actionButton('intervention','work.intervene')}
+            {!canDecide && !app.query && <p className="text-slate-500 text-sm">{t('work.readOnly')}</p>}
           </div>
-        </div>
-      )}
+          {action && <form className="grid gap-2" onSubmit={e => { e.preventDefault(); apply(action); }}>
+            <label>{t('work.note')}<textarea className="border rounded w-full p-2" required value={note} onChange={e => setNote(e.target.value)} /></label>
+            {action === 'reply' && <label>{t('apply.steps.docs')}<input type="file" multiple onChange={e => setFiles(Array.from(e.target.files))} /></label>}
+            {action === 'intervention' && <>
+              <label>{t('work.owner')}<select className="block border p-2" value={assignee} onChange={e => setAssignee(e.target.value)}>{['district','lao','rr',...(user.role === 'central' ? ['state'] : [])].map(r => <option value={r} key={r}>{officeLabels[r]}</option>)}</select></label>
+              <label>{t('work.due')}<input className="block border p-2" type="date" required value={due} onChange={e => setDue(e.target.value)} /></label>
+            </>}
+            <div className="flex gap-2"><button className="btn-gov-primary" disabled={busy}>{t('work.save')}</button><button type="button" onClick={() => setAction('')}>{t('work.cancel')}</button></div>
+          </form>}
+          {error && <p role="alert" className="text-red-700">{error}</p>}
+        </section>
+        <ComplianceGates app={app} canSatisfy={key => canConfirmGate(user,app,key)} onSatisfy={!busy ? key => apply('gate',{key}) : undefined} />
       </div>
-    </div>
-  );
-}
-
-function Row({ label, value }) {
-  return (
-    <div className="flex gap-2">
-      <span className="text-slate-500 w-28 shrink-0">{label}:</span>
-      <span className="text-slate-900 font-medium">{value || '—'}</span>
-    </div>
-  );
+    </main>
+  </div>;
 }

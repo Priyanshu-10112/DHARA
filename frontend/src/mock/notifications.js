@@ -1,6 +1,8 @@
 // Mock notifications & published documents for the public Notices page.
 // v4 Spec: Preliminary notifications, Declarations, Awards, SIA report/SIMP, Approved R&R scheme.
 import { MOCK_APPLICATIONS } from './applications';
+import { MOCK_STAGES } from './stages';
+import { USE_MOCK } from '../config/env';
 import { getAllLiveApps } from '../services/applicationService';
 
 // Machine → translation suffix maps so both EN and HI display resolve through
@@ -41,13 +43,14 @@ export const gazetteUrl = (type) => GAZETTE[type] || null;
 // session) can generate its notices on the fly — the static MOCK_NOTICES
 // array can only ever cover the seeded projects.
 export function noticesForApp(app) {
-  const baseDate = new Date(app.appliedAt).getTime();
-  const day = 24 * 60 * 60 * 1000;
+  if (!USE_MOCK) return app.notices || [];
+  const stageDay = index => (app.stageDates?.[index] || app.activity?.find(e => e.stage === MOCK_STAGES[index].label)?.time || app.stageEnteredAt || app.updatedAt).slice(0,10);
+  const sample = app.sample ?? MOCK_APPLICATIONS.some(a => a.id === app.id);
   const out = [];
 
   // s.11(1) Preliminary Notification — ~30 days after appliedAt
   if (app.stageIndex >= 3) {
-    const d = new Date(baseDate + 30 * day).toISOString().split('T')[0];
+    const d = stageDay(3);
     out.push({
       id: `notif-${app.id}-s11`,
       appId: app.id,
@@ -65,7 +68,7 @@ export function noticesForApp(app) {
 
   // s.11(4) Freeze status — same as preliminary notification date (land freeze)
   if (app.stageIndex >= 3) {
-    const d = new Date(baseDate + 30 * day).toISOString().split('T')[0];
+    const d = stageDay(3);
     out.push({
       id: `notif-${app.id}-freeze`,
       appId: app.id,
@@ -82,8 +85,8 @@ export function noticesForApp(app) {
   }
 
   // s.19(1) Declaration — ~180 days after appliedAt (stage 5+)
-  if (app.stageIndex >= 5) {
-    const d = new Date(baseDate + 180 * day).toISOString().split('T')[0];
+  if (app.compliance?.s19_2?.status === 'cleared') {
+    const d = (app.compliance.s19_2.clearedAt || stageDay(5)).slice(0,10);
     out.push({
       id: `notif-${app.id}-s19`,
       appId: app.id,
@@ -100,8 +103,8 @@ export function noticesForApp(app) {
   }
 
   // s.19(2) R&R Scheme Approval — same as declaration
-  if (app.stageIndex >= 5) {
-    const d = new Date(baseDate + 180 * day).toISOString().split('T')[0];
+  if (app.scheme?.status === 'approved') {
+    const d = (app.scheme.publishedAt || stageDay(5)).slice(0,10);
     out.push({
       id: `notif-${app.id}-rr-approval`,
       appId: app.id,
@@ -110,16 +113,16 @@ export function noticesForApp(app) {
       section: 's.19(2) / s.17(2)',
       date: d,
       status: 'Approved',
-      description: `R&R scheme approved by Commissioner for R&R under Section 17(2). Affected families: ${Math.ceil(app.landAreaAcres / 5)}.`,
+      description: `R&R scheme approved by Commissioner for R&R under Section 17(2). Affected families: ${(app.scheme.familiesCovered ?? app.families?.length ?? 0)}.`,
       descKey: 'notifications.desc.rr',
-      descVars: { families: Math.ceil(app.landAreaAcres / 5) },
+      descVars: { families: (app.scheme.familiesCovered ?? app.families?.length ?? 0) },
       pdfUrl: GAZETTE['R&R Scheme Approval'],
     });
   }
 
   // SIA Report / SIMP — early stage
   if (app.stageIndex >= 2) {
-    const d = new Date(baseDate + 45 * day).toISOString().split('T')[0];
+    const d = stageDay(2);
     out.push({
       id: `notif-${app.id}-sia`,
       appId: app.id,
@@ -137,7 +140,7 @@ export function noticesForApp(app) {
 
   // Award — stage 7+
   if (app.stageIndex >= 7) {
-    const d = new Date(baseDate + 300 * day).toISOString().split('T')[0];
+    const d = stageDay(7);
     out.push({
       id: `notif-${app.id}-award`,
       appId: app.id,
@@ -154,8 +157,8 @@ export function noticesForApp(app) {
   }
 
   // Possession — stage 10
-  if (app.stageIndex >= 10) {
-    const d = new Date(baseDate + 400 * day).toISOString().split('T')[0];
+  if (app.closedAt) {
+    const d = app.closedAt.slice(0,10);
     out.push({
       id: `notif-${app.id}-possession`,
       appId: app.id,
@@ -172,6 +175,7 @@ export function noticesForApp(app) {
   }
 
   for (const n of out) {
+    if (!sample) n.pdfUrl = null;
     n.district = app.district;
     n.state = app.state;
   }
@@ -187,14 +191,7 @@ export const MOCK_NOTICES = MOCK_APPLICATIONS.flatMap(noticesForApp);
  * demo project) so it appears on the public Notices page instantly.
  */
 export function allNotices() {
-  const live = getAllLiveApps();
-  const liveNotices = [];
-  for (const app of live) {
-    if (!MOCK_APPLICATIONS.some((a) => a.id === app.id)) {
-      liveNotices.push(...noticesForApp(app));
-    }
-  }
-  return [...MOCK_NOTICES, ...liveNotices];
+  return getAllLiveApps().flatMap(noticesForApp);
 }
 
 // Group by type for filters

@@ -1,14 +1,16 @@
+import { useCases } from '../services/useCases';
+import { canViewCase } from '../services/workflow';
+import { currentUser } from '../services/workflow';
 // Grievance / Objection module — file under s.15 (objections) or s.31 (grievance),
 // plus officer response workflow. Used via /grievances/:appId.
-import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { getApplication, getGrievances, fileGrievance, respondGrievance } from '../services/applicationService';
+import { useState } from 'react';
+import { useParams, Link, useSearchParams } from 'react-router-dom';
+import { fileGrievance, respondGrievance } from '../services/applicationService';
 import { useToast } from '../components/ui/Toast';
 import { ROLE_DASHBOARD } from '../mock/users';
 import PageHeader from '../components/ui/PageHeader';
 import { useLanguage } from '../components/i18n/LanguageProvider';
 
-const OFFICER_ROLES = ['lao', 'district', 'central'];
 
 // Public users see grievance status and type but NOT another person's personal details.
 // Officer users see full detail + can respond.
@@ -26,54 +28,52 @@ export default function GrievancePage() {
   const STATUS_LABEL = {
     filed: t('grievance.status.filed'), under_review: t('grievance.status.under_review'), resolved: t('grievance.status.resolved'), escalated: t('grievance.status.escalated'),
   };
-  const [app, setApp] = useState(null);
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
-  const isOfficer = OFFICER_ROLES.includes(user.role);
+  const app = useCases(false).find(a => a.id === appId);
+  const [params,setParams] = useSearchParams();
+  const receiptId = (params.get('receipt') || '').trim();
+  const [receiptInput,setReceiptInput] = useState(receiptId);
+  const allRows = app?.grievances || [];
+  const user = currentUser();
+  const isOfficer = ['lao','district'].includes(user.role) && canViewCase(user,app);
+  const rows = isOfficer ? allRows : allRows.filter(g => g.id.toLowerCase() === receiptId.toLowerCase());
   const toast = useToast();
 
   // Grievance form state
   const [form, setForm] = useState({ type: 'Objection · s.15', name: '', subject: '', detail: '' });
   const [submitted, setSubmitted] = useState(false);
+  const [busy,setBusy] = useState(false);
   // Respond state per row id
   const [responses, setResponses] = useState({});
 
-  const load = () => {
-    getApplication(appId).then((data) => {
-      setApp(data);
-      setLoading(false);
-    });
-    setRows(getGrievances(appId));
-  };
-
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appId]);
-
-  if (loading) return <div className="flex justify-center py-12">{t('grievance.loading')}</div>;
   if (!app) return <div className="p-6 text-center text-slate-500">{t('grievance.notFound')}</div>;
 
   const home = ROLE_DASHBOARD[user.role] || '/';
 
-  const submitForm = (e) => {
+  const submitForm = async (e) => {
     e.preventDefault();
     if (!form.subject.trim() || !form.detail.trim()) return;
-    fileGrievance(appId, form);
-    setSubmitted(true);
-    setForm({ type: form.type, name: '', subject: '', detail: '' });
-    setRows(getGrievances(appId));
-    toast(`✓ ${form.type.split(' · ')[0]} ${t('grievance.filedToast')}`, 'success');
+    setBusy(true);
+    try {
+      const receipt = await fileGrievance(appId, form);
+      if (!receipt.id) throw Error(t('work.blocked'));
+      setSubmitted(receipt.id);
+      setReceiptInput(receipt.id);
+      setParams({receipt:receipt.id},{replace:true});
+      setForm({ type: form.type, name: '', subject: '', detail: '' });
+      toast(`✓ ${form.type.split(' · ')[0]} ${t('grievance.filedToast')}`, 'success');
+    } catch (err) { toast(err.message,'error'); } finally { setBusy(false); }
   };
 
-  const doRespond = (id) => {
+  const doRespond = async (id, resolve = false) => {
     const text = (responses[id] || '').trim();
     if (!text) return;
-    respondGrievance(id, text);
-    setRows(getGrievances(appId));
-    setResponses((r) => ({ ...r, [id]: '' }));
-    toast(`✓ ${t('grievance.responseToast')}`, 'success');
+    setBusy(true);
+    try {
+      const result = await respondGrievance(id, text, resolve, appId);
+      if (!result.ok) throw Error(t('work.blocked'));
+      setResponses((r) => ({ ...r, [id]: '' }));
+      toast(`✓ ${t('grievance.responseToast')}`, 'success');
+    } catch (err) { toast(err.message,'error'); } finally { setBusy(false); }
   };
 
   return (
@@ -89,16 +89,23 @@ export default function GrievancePage() {
 
       {submitted && (
         <div className="mb-6 rounded-xl border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800">
-          {t('grievance.filedBanner')}
+          {t('grievance.filedBanner')} · <strong>{submitted}</strong>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left — grievance list */}
         <div className="lg:col-span-2 space-y-4">
-          {rows.length === 0 && (
+          {!isOfficer && <form className="card-gov p-4 flex items-end gap-2" onSubmit={e => {
+            e.preventDefault();
+            setParams(receiptInput.trim() ? {receipt:receiptInput.trim()} : {},{replace:true});
+          }}>
+            <label className="flex-1 text-sm">{t('work.receipt')}<input type="search" required value={receiptInput} onChange={e=>setReceiptInput(e.target.value)} className="mt-1 block w-full rounded border p-2" /></label>
+            <button className="btn-gov-primary">{t('nav.track')}</button>
+          </form>}
+          {(isOfficer || receiptId) && rows.length === 0 && (
             <div className="bg-white rounded-xl border border-slate-200 p-6 text-sm text-slate-500 text-center">
-              {t('grievance.noRows')}
+              {t(isOfficer ? 'grievance.noRows' : 'work.receiptMissing')}
             </div>
           )}
 
@@ -114,12 +121,8 @@ export default function GrievancePage() {
                 <span className="text-[11px] text-slate-400">{new Date(g.filedAt).toLocaleString('en-IN', { dateStyle: 'medium' })}</span>
               </div>
 
-              <h3 className="text-sm font-semibold text-slate-800">{g.subject}</h3>
+              <h3 className="text-sm font-semibold text-slate-800">{g.subject}</h3><p className="text-xs text-slate-500">{g.id}</p>
 
-              {/* Public view: show subject + status only. Full detail visible to
-                  the submitter (matched by name/session) and officers only.
-                  TODO (Backend): Show full detail only to the submitter (by user ID)
-                  and assigned officers after JWT auth is implemented. */}
               {isOfficer && (
                 <p className="text-sm text-slate-600 mt-1">{g.detail}</p>
               )}
@@ -147,11 +150,11 @@ export default function GrievancePage() {
                   />
                   <button
                     onClick={() => doRespond(g.id)}
-                    disabled={!(responses[g.id] || '').trim()}
+                    disabled={busy || !(responses[g.id] || '').trim()}
                     className="text-xs font-semibold px-4 py-2 rounded-lg bg-navy text-white hover:bg-navy/90 disabled:opacity-40 transition"
                   >
                     {t('grievance.respond')}
-                  </button>
+                  </button><button className="text-xs text-green font-bold" disabled={busy || !(responses[g.id] || '').trim()} onClick={() => doRespond(g.id,true)}>{t('work.resolve')}</button>
                 </div>
               )}
             </div>
@@ -201,7 +204,7 @@ export default function GrievancePage() {
               className="w-full mb-4 text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-navy resize-none"
             />
 
-            <button type="submit" className="w-full btn-gov-saffron !py-2.5 text-sm">
+            <button type="submit" disabled={busy} className="w-full btn-gov-saffron !py-2.5 text-sm">
               {t('grievance.submitBtn')}
             </button>
           </form>

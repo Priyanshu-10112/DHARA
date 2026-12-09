@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
+import { progressPercent } from '../../services/workflow';
+import { useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import PageHeader from '../../components/ui/PageHeader';
-import { getMyApplications } from '../../services/applicationService';
+import { useCases } from '../../services/useCases';
 import { MOCK_STAGES } from '../../mock/stages';
 import { noticesForApp } from '../../mock/notifications';
 import { ulpinForApp } from '../../mock/parcelProjects';
@@ -9,23 +10,15 @@ import { useLanguage } from '../../components/i18n/LanguageProvider';
 
 export default function TrackList() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [apps, setApps] = useState([]);
-  const [query, setQuery] = useState(() => searchParams.get('q') || '');
+  const apps = useCases(false);
+  const query = searchParams.get('q') || '';
   const [type, setType] = useState('all');
   const { t } = useLanguage();
 
-  useEffect(() => { getMyApplications().then(setApps); }, []);
 
-  // Sync URL ?q= param to search state when page loads with a query
-  useEffect(() => {
-    const urlQ = searchParams.get('q');
-    if (urlQ && urlQ !== query) setQuery(urlQ);
-  }, [searchParams]);
 
-  // Sync local query back to URL (so navbar search bar stays in sync)
   const updateQuery = (val) => {
-    setQuery(val);
-    if (val.trim()) setSearchParams({ q: val.trim() }, { replace: true });
+    if (val) setSearchParams({ q: val }, { replace: true });
     else setSearchParams({}, { replace: true });
   };
 
@@ -40,13 +33,14 @@ export default function TrackList() {
         ulpinForApp(a),
         a.projectName,
         a.khasraNo,
+
         a.village,
         a.tehsil,
         a.district,
         a.state,
         // NOTE: applicantName is private — not included in public search
       ].join(' ').toLowerCase();
-      return haystack.includes(q);
+      return haystack.includes(q) || a.grievances.some(g => g.id.toLowerCase() === q);
     });
   }, [apps, query, type]);
 
@@ -99,10 +93,11 @@ export default function TrackList() {
             </div>
           ) : (
             results.map((a) => {
+              const receipt = a.grievances.find(g => g.id.toLowerCase() === query.trim().toLowerCase());
               const stage = MOCK_STAGES[a.stageIndex];
               const notices = noticesForApp(a);
               return (
-                <Link key={a.id} to={`/track/${a.id}`} className="card-gov p-5 hover:shadow-lg transition group">
+                <Link key={a.id} to={receipt ? `/grievances/${a.id}?receipt=${encodeURIComponent(receipt.id)}` : `/track/${a.id}`} className="card-gov p-5 hover:shadow-lg transition group">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -120,18 +115,18 @@ export default function TrackList() {
                     </div>
                     <div className="shrink-0 text-right">
                       <span className={`px-2 py-1 rounded-lg text-[10px] font-bold ${
-                        a.stageIndex >= 10 ? 'bg-green/10 text-green'
+                        a.closedAt ? 'bg-green/10 text-green'
                           : a.stageIndex >= 7 ? 'bg-amber-100 text-amber-700'
                           : 'bg-navy text-white'
                       }`}>
-                        {a.stageIndex >= 10 ? t('track.list.acquired') : `${stage?.label || t('track.list.stageOf', { n: a.stageIndex + 1 })}`}
+                        {a.closedAt ? t('track.list.acquired') : a.currentStage === 'rejected' ? t('work.rejected') : `${stage?.label || t('track.list.stageOf', { n: a.stageIndex + 1 })}`}
                       </span>
                     </div>
                   </div>
 
                   {/* Stage progress */}
                   <div className="mt-3 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-navy to-green rounded-full" style={{ width: `${((a.stageIndex + 1) / 11) * 100}%` }} />
+                    <div className="h-full bg-gradient-to-r from-navy to-green rounded-full" style={{ width: `${progressPercent(a)}%` }} />
                   </div>
 
                   <div className="mt-3 flex items-center gap-3 text-[11px] text-slate-400">

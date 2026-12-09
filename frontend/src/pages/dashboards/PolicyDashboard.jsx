@@ -1,3 +1,9 @@
+import { Link } from 'react-router-dom';
+import { useCases } from '../../services/useCases';
+import { grouped, overdueCases, percent } from '../../services/caseMetrics';
+import { meanDays } from '../../services/caseMetrics';
+import { exportCases } from '../../services/attachments';
+import { currentUser } from '../../services/workflow';
 /**
  * Policy Maker Dashboard — NITI Aayog / Department of Land Resources
  * National/state trends, comparative analytics, delay patterns, decision-support reports.
@@ -9,45 +15,21 @@ import {
 import KpiCard from '../../components/ui/KpiCard';
 import SectionHeader from '../../components/ui/SectionHeader';
 import PageHeader from '../../components/ui/PageHeader';
-import { IconClock, IconTrendingUp, IconScale, IconMessageSquare, IconFileText, IconBulb } from '../../components/ui/Icons';
+import { IconClock, IconTrendingUp, IconScale, IconMessageSquare } from '../../components/ui/Icons';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
-const trendData = [
-  { year: '2022', proposals: 1240, completed: 980,  avgDays: 42 },
-  { year: '2023', proposals: 1580, completed: 1290, avgDays: 38 },
-  { year: '2024', proposals: 1820, completed: 1560, avgDays: 34 },
-  { year: '2025', proposals: 2100, completed: 1840, avgDays: 29 },
-  { year: '2026', proposals: 2184, completed: 1642, avgDays: 26 },
-];
-
-const stateComparison = [
-  { state: 'MP',  avgDays: 26, compliance: 88, escalations: 3  },
-  { state: 'KA',  avgDays: 21, compliance: 92, escalations: 1  },
-  { state: 'MH',  avgDays: 24, compliance: 90, escalations: 2  },
-  { state: 'RJ',  avgDays: 31, compliance: 78, escalations: 5  },
-  { state: 'UP',  avgDays: 38, compliance: 64, escalations: 11 },
-  { state: 'AP',  avgDays: 28, compliance: 84, escalations: 4  },
-];
-
-const delayPatterns = [
-  { stageKey: 'policyDashboard.delay.stages.objections',   avgDelay: 12, frequency: 68 },
-  { stageKey: 'policyDashboard.delay.stages.enquiry',      avgDelay: 8,  frequency: 52 },
-  { stageKey: 'policyDashboard.delay.stages.award',        avgDelay: 6,  frequency: 44 },
-  { stageKey: 'policyDashboard.delay.stages.sia',          avgDelay: 5,  frequency: 38 },
-  { stageKey: 'policyDashboard.delay.stages.payment',      avgDelay: 4,  frequency: 29 },
-];
-
-const REPORTS = [
-  { titleKey: 'policyDashboard.reports.r1', typeKey: 'quarterly', date: 'Sep 1, 2026',  status: 'ready' },
-  { titleKey: 'policyDashboard.reports.r2', typeKey: 'analytics', date: 'Aug 28, 2026', status: 'ready' },
-  { titleKey: 'policyDashboard.reports.r3', typeKey: 'research',  date: 'Aug 20, 2026', status: 'ready' },
-  { titleKey: 'policyDashboard.reports.r4', typeKey: 'policy',    date: 'Aug 15, 2026', status: 'draft' },
-];
-
 export default function PolicyDashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const { t } = useLanguage();
 
+  const cases = useCases();
+  const delayed = overdueCases(cases);
+  const trendData = grouped(cases,a=>a.appliedAt.slice(0,4)).sort(([a],[b])=>a.localeCompare(b)).map(([year,rows])=>({year,proposals:rows.length,completed:rows.filter(a=>a.closedAt).length,avgDays:meanDays(rows)}));
+  const stateComparison = grouped(cases,a=>a.state).map(([state,rows])=>{
+    const escalations = delayed.filter(d=>d.state===state).length;
+    return {state,avgDays:meanDays(rows),compliance:percent(rows.length-escalations,rows.length),escalations};
+  });
+  const delayPatterns = grouped(delayed,d=>d.stageIndex).map(([stage,rows])=>({stageKey:'track.stage.'+(stage+1),avgDelay:Math.round(rows.reduce((n,d)=>n+d.days,0)/rows.length),frequency:percent(rows.length,cases.length)}));
   return (
     <div className="min-h-[80vh] bg-slate-50">
       <PageHeader
@@ -60,10 +42,10 @@ export default function PolicyDashboard() {
 
         {/* High-level KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <KpiCard label={t('policyDashboard.kpi.avgTime')} value="26 days" icon={<IconClock size={18} />} tone="navy" sub={t('policyDashboard.kpi.avgTimeSub')} />
-          <KpiCard label={t('policyDashboard.kpi.compliance')} value="82%" icon={<IconTrendingUp size={18} />} tone="green" sub={t('policyDashboard.kpi.complianceSub')} />
-          <KpiCard label={t('policyDashboard.kpi.objectionRate')} value="17.7%" icon={<IconScale size={18} />} tone="amber" sub={t('policyDashboard.kpi.objectionSub')} />
-          <KpiCard label={t('policyDashboard.kpi.disputed')} value="4.2%" icon={<IconMessageSquare size={18} />} tone="red" sub={t('policyDashboard.kpi.disputedSub')} />
+          <KpiCard label={t('policyDashboard.kpi.avgTime')} value={(meanDays(cases) ?? '—') + ' d'} icon={<IconClock size={18} />} tone="navy" />
+          <KpiCard label={t('policyDashboard.kpi.compliance')} value={percent(cases.length-delayed.length,cases.length)+'%'} icon={<IconTrendingUp size={18} />} tone="green" />
+          <KpiCard label={t('policyDashboard.kpi.objectionRate')} value={percent(cases.filter(a=>a.grievances.some(g=>g.typeKey==='objection')).length,cases.length)+'%'} icon={<IconScale size={18} />} tone="amber" />
+          <KpiCard label={t('policyDashboard.kpi.disputed')} value={percent(cases.filter(a=>a.grievances.some(g=>g.status!=='resolved')).length,cases.length)+'%'} icon={<IconMessageSquare size={18} />} tone="red" />
         </div>
 
         {/* 5-Year Trend */}
@@ -144,12 +126,7 @@ export default function PolicyDashboard() {
                 </div>
               ))}
             </div>
-            <div className="mt-4 p-3 bg-amber-50 rounded-lg border border-amber-100">
-              <p className="text-xs text-amber-800 font-semibold flex items-center gap-1.5"><IconBulb size={14} /> {t('policyDashboard.insight')}</p>
-              <p className="text-xs text-amber-700 mt-1">
-                {t('policyDashboard.insightText')}
-              </p>
-            </div>
+
           </div>
         </div>
 
@@ -159,28 +136,7 @@ export default function PolicyDashboard() {
             <h2 className="text-sm font-bold text-slate-900">{t('policyDashboard.reportsTitle')}</h2>
           </div>
           <div className="divide-y divide-slate-100">
-            {REPORTS.map((r, i) => (
-              <div key={i} className="flex items-center justify-between px-5 py-4">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 text-navy"><IconFileText size={20} /></span>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">{t(r.titleKey)}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="px-1.5 py-0.5 rounded bg-navy/5 text-navy text-[10px] font-medium">{t(`policyDashboard.reportType.${r.typeKey}`)}</span>
-                      <span className="text-[10px] text-slate-400">{r.date}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 shrink-0 ml-4">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${r.status === 'ready' ? 'bg-green/10 text-green' : 'bg-amber-100 text-amber-700'}`}>
-                    {r.status === 'ready' ? t('policyDashboard.published') : t('policyDashboard.draft')}
-                  </span>
-                  <button className="text-xs text-navy font-semibold hover:underline">
-                    {r.status === 'ready' ? t('policyDashboard.download') : t('policyDashboard.review')}
-                  </button>
-                </div>
-              </div>
-            ))}
+            <div className="p-5 flex flex-wrap gap-4"><button className="btn-gov-primary" onClick={()=>exportCases(cases)}>{t('work.export')}</button><Link to="/reports" className="text-navy underline">{t('nav.reports')}</Link></div>
           </div>
         </div>
 

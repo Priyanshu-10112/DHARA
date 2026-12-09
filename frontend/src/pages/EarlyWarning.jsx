@@ -1,3 +1,4 @@
+import { currentUser } from '../services/workflow';
 /**
  * Early Warning & Delay Alerts — v5 (SIH26016 Part D)
  *
@@ -13,19 +14,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
 import { useToast } from '../components/ui/Toast';
-import { getMyApplications } from '../services/applicationService';
+import { getMyApplications, subscribeCases } from '../services/applicationService';
 import {
   getEarlyWarningRows,
   getEarlyWarningSummary,
   logFieldUpdate,
   fetchAllDailyUpdates,
 } from '../services/earlyWarningService';
-import { EW_BADGE, EW_METER, EW_ORDER, EW_STATUS, ESCALATION_HIERARCHY } from '../mock/earlyWarning';
+import { EW_BADGE, EW_METER, EW_ORDER, ESCALATION_HIERARCHY } from '../mock/earlyWarning';
 import { MOCK_STAGES } from '../mock/stages';
 import { IconAlertTriangle, IconCheckCircle, IconClock, IconActivity, IconSearch, IconX } from '../components/ui/Icons';
 import { useLanguage } from '../components/i18n/LanguageProvider';
 
-const STATUS_META = EW_STATUS;
+
 
 const ICON_BY_STATUS = {
   on_track: IconCheckCircle,
@@ -67,7 +68,7 @@ function Field({ label, children }) {
 }
 
 export default function EarlyWarning() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const toast = useToast();
   const { t } = useLanguage();
 
@@ -87,7 +88,7 @@ export default function EarlyWarning() {
   const [saving, setSaving] = useState(false);
 
   const refresh = async () => {
-    const apps = await getMyApplications();
+    const apps = (await getMyApplications()).filter(a=>!a.closedAt && a.currentStage !== 'rejected');
     const [r, s, f] = await Promise.all([
       getEarlyWarningRows(apps),
       getEarlyWarningSummary(apps),
@@ -101,18 +102,23 @@ export default function EarlyWarning() {
 
   useEffect(() => {
     let alive = true;
-    (async () => {
-      const apps = await getMyApplications();
+    let version = 0;
+    const read = async () => {
+      const request = ++version;
+      const apps = (await getMyApplications()).filter(a=>!a.closedAt && a.currentStage !== 'rejected');
       const [r, s, f] = await Promise.all([
         getEarlyWarningRows(apps),
         getEarlyWarningSummary(apps),
         fetchAllDailyUpdates(),
       ]);
-      if (!alive) return;
+      if (!alive || request !== version) return;
       setRows(r); setSummary(s); setFeed(f); setLoading(false);
-    })();
-    return () => { alive = false; };
-  }, []);
+    };
+    const load = () => read().catch(err => { if (alive) { setLoading(false); toast(err.message,'error'); } });
+    load();
+    const unsubscribe = subscribeCases(load);
+    return () => { alive = false; unsubscribe(); };
+  }, [toast]);
 
   const districts = useMemo(() => [...new Set(rows.map((x) => x.app.district))].sort(), [rows]);
 
@@ -134,7 +140,7 @@ export default function EarlyWarning() {
 
   const latestByApp = useMemo(() => {
     const map = {};
-    for (const u of feed) map[u.appId] = u;
+    for (const u of feed) if (!map[u.appId] || u.at > map[u.appId].at) map[u.appId] = u;
     return map;
   }, [feed]);
 
@@ -149,16 +155,19 @@ export default function EarlyWarning() {
 
   const submitLog = async () => {
     setSaving(true);
-    await logFieldUpdate({
+    try {
+      await logFieldUpdate({
       appId: logFor.id,
       officer: user.name || 'Officer',
       role: user.role || 'lao',
       ...form,
     });
-    setSaving(false);
+    } catch (error) {
+      toast(error.message,'error');
+      return;
+    } finally { setSaving(false); }
     setLogFor(null);
     toast(t('earlyWarning.updateRecorded'), 'success');
-    refresh();
   };
 
   return (
@@ -170,7 +179,7 @@ export default function EarlyWarning() {
         right={
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">{t('earlyWarning.ruleBased')}</span>
-            <button onClick={() => { refresh(); toast(t('earlyWarning.refreshed'), 'info'); }}
+            <button onClick={() => refresh().then(() => toast(t('earlyWarning.refreshed'), 'info')).catch(err => toast(err.message,'error'))}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-600 hover:border-navy/30 hover:text-navy transition">
               ↻ {t('earlyWarning.refresh')}
             </button>
@@ -334,10 +343,10 @@ export default function EarlyWarning() {
                           )}
                         </td>
                         <td className="px-5 py-4 text-right whitespace-nowrap">
-                          <button onClick={() => openLog(app)}
+                          {['district','lao'].includes(user.role) && !app.closedAt && app.currentStage !== 'rejected' && <button onClick={() => openLog(app)}
                             className="px-3 py-1.5 rounded-lg bg-navy/5 text-navy text-xs font-semibold hover:bg-navy hover:text-white transition mr-2">
                             📓 {t('earlyWarning.table.logUpdate')}
-                          </button>
+                          </button>}
                           <Link to={`/officer/cases/${app.id}`} className="text-navy hover:underline text-xs font-semibold">{t('earlyWarning.table.open')}</Link>
                         </td>
                       </tr>

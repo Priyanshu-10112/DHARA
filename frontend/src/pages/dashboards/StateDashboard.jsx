@@ -1,3 +1,8 @@
+import { Link } from 'react-router-dom';
+import { useCases } from '../../services/useCases';
+import { grouped, overdueCases, percent } from '../../services/caseMetrics';
+import CaseQueue from '../../components/stage/CaseQueue';
+import { currentUser, isOpen } from '../../services/workflow';
 /**
  * State Dashboard — State Government (Revenue Department)
  * Districts compare karo, progress monitor karo, bottlenecks aur escalations.
@@ -9,32 +14,16 @@ import PageHeader from '../../components/ui/PageHeader';
 import { IconBarChart, IconCheckCircle, IconRefresh, IconAlertTriangle } from '../../components/ui/Icons';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
-const districtData = [
-  { district: 'Bhopal',   total: 14, completed: 9,  pending: 5  },
-  { district: 'Indore',   total: 11, completed: 7,  pending: 4  },
-  { district: 'Jabalpur', total: 8,  completed: 4,  pending: 4  },
-  { district: 'Gwalior',  total: 6,  completed: 5,  pending: 1  },
-  { district: 'Ujjain',   total: 5,  completed: 2,  pending: 3  },
-  { district: 'Sagar',    total: 4,  completed: 3,  pending: 1  },
-];
-
-const bottlenecks = [
-  { stage: 'Objections & Hearing',    cases: 12, avgDelay: '8 days' },
-  { stage: 'Enquiry & Valuation',     cases: 9,  avgDelay: '5 days' },
-  { stage: 'Award & Compensation',    cases: 7,  avgDelay: '3 days' },
-  { stage: 'SIA & Public Hearing',    cases: 5,  avgDelay: '2 days' },
-];
-
-const escalations = [
-  { id: 'ESC-001', case: 'Narmada Canal – Jabalpur', stage: 'Objections', days: 12, severity: 'critical' },
-  { id: 'ESC-002', case: 'Ujjain Bypass – Ujjain',   stage: 'Notification', days: 9, severity: 'high' },
-  { id: 'ESC-003', case: 'Solar Park – Sagar',        stage: 'Valuation',  days: 6, severity: 'medium' },
-];
-
 export default function StateDashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const { t } = useLanguage();
 
+  const cases = useCases();
+  const escalations = overdueCases(cases);
+  const districtData = grouped(cases,a => a.district).map(([district,rows]) => ({
+    district, total:rows.length, completed:rows.filter(a => a.closedAt).length, pending:rows.filter(isOpen).length,
+    delayed:escalations.filter(e => e.district === district).length }));
+  const bottlenecks = grouped(escalations,e => e.stage).map(([stage,rows]) => ({stage,cases:rows.length,avgDelay:Math.round(rows.reduce((n,e) => n+e.days,0)/rows.length) + ' d'}));
   return (
     <div className="min-h-[80vh] bg-slate-50">
       <PageHeader
@@ -45,12 +34,13 @@ export default function StateDashboard() {
 
       <div className="px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
+        <CaseQueue />
         {/* State KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <KpiCard label={t('stateDashboard.kpi.totalProjects')} value={48} icon={<IconBarChart size={18} />} tone="navy" />
-          <KpiCard label={t('stateDashboard.kpi.completed')} value={30} icon={<IconCheckCircle size={18} />} tone="green" />
-          <KpiCard label={t('stateDashboard.kpi.inProgress')} value={15} icon={<IconRefresh size={18} />} tone="amber" />
-          <KpiCard label={t('stateDashboard.kpi.escalations')} value={3} icon={<IconAlertTriangle size={18} />} tone="red" />
+          <KpiCard label={t('stateDashboard.kpi.totalProjects')} value={cases.length} icon={<IconBarChart size={18} />} tone="navy" />
+          <KpiCard label={t('stateDashboard.kpi.completed')} value={cases.filter(a => a.closedAt).length} icon={<IconCheckCircle size={18} />} tone="green" />
+          <KpiCard label={t('stateDashboard.kpi.inProgress')} value={cases.filter(isOpen).length} icon={<IconRefresh size={18} />} tone="amber" />
+          <KpiCard label={t('stateDashboard.kpi.escalations')} value={escalations.length} icon={<IconAlertTriangle size={18} />} tone="red" />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -110,7 +100,7 @@ export default function StateDashboard() {
                 </div>
                 <div className="text-right">
                   <p className={`text-sm font-bold ${e.severity === 'critical' ? 'text-red-600' : 'text-amber-600'}`}>{t('stateDashboard.escalation.daysDelayed', { n: e.days })}</p>
-                  <button className="text-xs text-navy font-semibold hover:underline mt-1">{t('stateDashboard.escalation.intervene')}</button>
+                  <Link to={`/officer/cases/${e.id}`} className="text-xs text-navy font-semibold hover:underline mt-1">{t('stateDashboard.escalation.intervene')}</Link>
                 </div>
               </div>
             ))}
@@ -133,13 +123,13 @@ export default function StateDashboard() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {districtData.map((d) => {
-                  const pct = Math.round((d.completed / d.total) * 100);
+                  const pct = percent(d.total-d.delayed,d.total);
                   return (
                     <tr key={d.district} className="hover:bg-slate-50/50">
-                      <td className="px-4 py-3 font-medium text-slate-800">{d.district}</td>
+                      <td className="px-4 py-3 font-medium text-slate-800"><Link className="text-navy underline" to={`/reports?state=${user.state}&district=${encodeURIComponent(d.district)}`}>{d.district}</Link></td>
                       <td className="px-4 py-3 text-slate-600">{d.total}</td>
-                      <td className="px-4 py-3 text-green font-semibold">{d.completed}</td>
-                      <td className="px-4 py-3 text-red-500 font-semibold">{d.pending}</td>
+                      <td className="px-4 py-3 text-green font-semibold">{d.total-d.delayed}</td>
+                      <td className="px-4 py-3 text-red-500 font-semibold">{d.delayed}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden">

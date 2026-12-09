@@ -1,3 +1,8 @@
+import InspectionForm from './InspectionForm';
+import { useCases } from '../../services/useCases';
+import { caseAction } from '../../services/applicationService';
+import { downloadFile } from '../../services/attachments';
+import { currentUser, isOpen } from '../../services/workflow';
 /**
  * Field Verification Module — v4 Part C
  * Mobile-style site-inspection workspace used by LAO / District / field staff.
@@ -7,7 +12,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import PageHeader from '../../components/ui/PageHeader';
-import { FIELD_TASKS, fieldStats, coordsFor, projectLabelFor } from '../../mock/fieldWork';
+import { coordsFor } from '../../mock/fieldWork';
 import { useToast } from '../../components/ui/Toast';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 
@@ -21,25 +26,24 @@ const STATUS_META = {
 };
 
 export default function FieldWorks() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = currentUser();
   const { t } = useLanguage();
   const role = user.role || 'lao';
-  const [tasks, setTasks] = useState(FIELD_TASKS);
+  const cases = useCases();
+  const tasks = cases.flatMap(a => a.fieldTasks);
   const [typeFilter, setTypeFilter] = useState('all');
   const toast = useToast();
-  const stats = fieldStats(role);
+  const count = status => tasks.filter(t=>t.status===status).length;
+  const stats = {queue:tasks.filter(task => cases.some(a => a.id===task.projectId && isOpen(a)) && (role==='district' ? ['review','uploaded'].includes(task.status) : task.status==='pending')).length, uploaded:count('uploaded'),verified:count('verified'),total:tasks.length};
 
   const filtered = tasks.filter((task) => typeFilter === 'all' || task.type === typeFilter);
-  const reviewable = ['district', 'lao', 'state'].includes(role);
-
-  const advance = (id, action) => {
-    setTasks((prev) => prev.map((task) => {
-      if (task.id !== id) return task;
-      if (action === 'verify') return { ...task, status: 'verified', verifiedBy: `${user.name || 'Officer'} · ${user.org || role}`, verifiedAt: new Date().toISOString() };
-      if (action === 'send') return { ...task, status: 'review' };
-      return task;
-    }));
-    toast.success(action === 'verify' ? t('fieldWorks.toast.verified') : t('fieldWorks.toast.submitted'));
+  const openIds = new Set(cases.filter(isOpen).map(app => app.id));
+  const advance = async task => {
+    try {
+      const result = await caseAction(task.projectId, 'field-review', {id:task.id});
+      if (result.ok) toast(t('fieldWorks.toast.verified'), 'success');
+      else toast(t('work.blocked'), 'error');
+    } catch (err) { toast(err.message,'error'); }
   };
 
   return (
@@ -89,7 +93,7 @@ export default function FieldWorks() {
         <div className="lg:col-span-10 space-y-4">
           {filtered.map((task) => {
             const meta = STATUS_META[task.status];
-            const geo = coordsFor(task);
+            const geo = task.photo ? task : coordsFor(task);
             return (
               <div key={task.id} className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
                 <div className="flex flex-col sm:flex-row">
@@ -110,7 +114,7 @@ export default function FieldWorks() {
                     <div className="flex items-start justify-between gap-3 mb-1">
                       <div>
                         <p className="text-xs font-bold text-navy mb-0.5">{task.id} · Khasra {task.khasra}</p>
-                        <p className="text-sm font-bold text-slate-800 leading-tight">{projectLabelFor(task.projectId)}</p>
+                        <p className="text-sm font-bold text-slate-800 leading-tight">{cases.find(a=>a.id===task.projectId)?.projectName}</p>
                       </div>
                       <span className={`px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${meta.cls}`}>{t(meta.key)}</span>
                     </div>
@@ -121,41 +125,21 @@ export default function FieldWorks() {
                         ? <span className="text-green-600">✓ {task.verifiedBy} · {new Date(task.verifiedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
                         : <span className="text-slate-400">{t('fieldWorks.awaitingVerification')}</span>}
                     </div>
-                    {['review', 'uploaded', 'pending'].includes(task.status) && reviewable && (
-                      <div className="mt-3 flex gap-2">
-                        {task.status === 'pending' && (
-                          <button onClick={() => advance(task.id, 'send')} className="text-xs font-semibold px-3 py-1.5 rounded bg-slate-800 text-white hover:bg-slate-700">🚚 {t('fieldWorks.uploadWork')}</button>
-                        )}
-                        {task.status !== 'verified' && (
-                          <button onClick={() => advance(task.id, 'verify')} className="text-xs font-semibold px-3 py-1.5 rounded bg-green text-white hover:bg-green/90">
-                            ✓ {t('fieldWorks.verifyRecord')}
-                          </button>
-                        )}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                        {task.photo && <button className="text-navy underline" onClick={() => downloadFile(task.photo).catch(e=>toast(e.message,'error'))}>{t('work.photo')}</button>}
+                        {role === 'district' && openIds.has(task.projectId) && ['review','uploaded'].includes(task.status) && <button className="btn-gov-primary" onClick={()=>advance(task)}>{t('fieldWorks.verifyRecord')}</button>}
                         <Link to={`/officer/cases/${task.projectId}`} className="text-xs font-semibold px-3 py-1.5 rounded border border-slate-200 text-navy hover:bg-navy/5">
                           {t('fieldWorks.openCase')} →
                         </Link>
                       </div>
-                    )}
+
                   </div>
                 </div>
               </div>
             );
           })}
 
-          {/* New inspection form (mock capture) */}
-          <div className="rounded-2xl border-2 border-dashed border-navy/30 bg-navy/5 p-5">
-            <p className="text-xs font-bold text-slate-800 mb-3">📸 {t('fieldWorks.newRecord')}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <input placeholder={t('fieldWorks.khasraPh')} className="px-3 py-2 rounded-lg text-xs border border-slate-200 bg-white focus:outline-none focus:border-navy" />
-              <select className="px-3 py-2 rounded-lg text-xs border border-slate-200 bg-white focus:outline-none focus:border-navy">
-                {['Survey', 'Measurement', 'Verification', 'Possession', 'R&R Survey'].map((o) => <option key={o}>{o}</option>)}
-              </select>
-              <input placeholder={t('fieldWorks.observationPh')} className="px-3 py-2 rounded-lg text-xs border border-slate-200 bg-white focus:outline-none focus:border-navy sm:col-span-2" />
-            </div>
-            <button onClick={() => toast.success(t('fieldWorks.toast.captured'))} className="mt-3 text-xs font-semibold px-4 py-2 rounded bg-navy text-white hover:bg-navy/90">
-              📡 {t('fieldWorks.captureBtn')}
-            </button>
-          </div>
+          {role === 'lao' && <InspectionForm />}
         </div>
       </div>
     </div>

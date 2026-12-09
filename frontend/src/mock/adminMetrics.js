@@ -3,7 +3,6 @@
 import { MOCK_APPLICATIONS } from './applications';
 import { MOCK_STAGES } from './stages';
 
-const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 // Cumulative counts of projects that have passed each stage → a true LARR
 // funnel (stage 0 = every project, stage 10 = only completed ones).
@@ -19,24 +18,17 @@ export function buildStageFunnel(apps = MOCK_APPLICATIONS) {
 // Applications grouped by month of submission, spanning the earliest filed
 // month through the current month (gap months shown as zero).
 export function buildVolumeData(apps = MOCK_APPLICATIONS) {
-  const now = new Date();
-  const firstIdx = apps.length ? Math.min(...apps.map((a) => new Date(a.appliedAt).getMonth())) : now.getMonth();
-  const lastIdx = now.getMonth();
-
   const byMonth = new Map();
-  for (const a of apps) {
-    const m = new Date(a.appliedAt).getMonth();
-    const row = byMonth.get(m) || { month: MONTHS[m], filed: 0, completed: 0 };
-    row.filed += 1;
-    if (a.stageIndex >= 10) row.completed += 1;
-    byMonth.set(m, row);
+  function bucket(date) {
+    const key = date.slice(0,7);
+    if (!byMonth.has(key)) byMonth.set(key,{month:key,filed:0,completed:0});
+    return byMonth.get(key);
   }
-
-  const out = [];
-  for (let i = firstIdx; i <= lastIdx; i++) {
-    out.push(byMonth.get(i) || { month: MONTHS[i], filed: 0, completed: 0 });
+  for (const app of apps) {
+    bucket(app.appliedAt).filed++;
+    if (app.closedAt) bucket(app.closedAt).completed++;
   }
-  return out;
+  return [...byMonth.values()].sort((a,b)=>a.month.localeCompare(b.month));
 }
 
 // Pending vs closed workload per district collector (district = tehsil proxy).
@@ -44,7 +36,7 @@ export function buildCollectorWorkload(apps = MOCK_APPLICATIONS) {
   const byDistrict = new Map();
   for (const a of apps) {
     const row = byDistrict.get(a.district) || { tehsil: a.district, pending: 0, closed: 0 };
-    if (a.stageIndex >= 10) row.closed += 1;
+    if (a.closedAt) row.closed += 1;
     else row.pending += 1;
     byDistrict.set(a.district, row);
   }
