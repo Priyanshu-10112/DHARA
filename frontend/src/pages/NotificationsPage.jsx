@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { NOTICE_TYPES, NOTICE_TYPE_KEY, NOTICE_STATUS_KEY, allNotices, filterNotices } from '../mock/notifications';
 import PageHeader from '../components/ui/PageHeader';
+import { USE_APPLICATION_API } from '../config/env';
+import PublicNotices from './PublicNotices';
 import { useLanguage } from '../components/i18n/LanguageProvider';
 import { DEMO_ID, getDemoSelectedParcel } from '../mock/demoScenario';
 
@@ -21,6 +23,12 @@ const TYPE_BADGE = {
 };
 
 export default function NotificationsPage() {
+  const [params] = useSearchParams();
+  return USE_APPLICATION_API && params.get('landowner') !== DEMO_ID
+    ? <PublicNotices /> : <MockNotificationsPage />;
+}
+
+function MockNotificationsPage() {
   const { t } = useLanguage();
   const [activeType, setActiveType] = useState('all');
   const [query, setQuery] = useState('');

@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { APP_NAME, BRANDING } from '../../config/env';
 import { IMAGES } from '../../config/images';
-import { MOCK_USERS, ROLE_DASHBOARD } from '../../mock/users';
+import { ROLE_DASHBOARD } from '../../mock/users';
+import { storeDemoUser } from '../../services/demoUserStorage';
+import { getDemoUsers, selectDemoUser } from '../../services/userService';
 import { useLanguage } from '../../components/i18n/LanguageProvider';
 import {
   IconFactory, IconFileText, IconBuilding, IconMap, IconBuilding2,
@@ -10,6 +12,7 @@ import {
 } from '../../components/ui/Icons';
 
 const ROLES = [
+  { value: 'citizen', label: 'Citizen', fullKey: 'login.role.citizen.full', descKey: 'login.role.citizen.desc', icon: <IconMap size={22} /> },
   { value: 'lrb',      label: 'LRB',      fullKey: 'login.role.lrb.full',      descKey: 'login.role.lrb.desc',      icon: <IconFactory size={22} /> },
   { value: 'lao',      label: 'LAO',       fullKey: 'login.role.lao.full',      descKey: 'login.role.lao.desc',      icon: <IconFileText size={22} /> },
   { value: 'district', label: 'District',  fullKey: 'login.role.district.full', descKey: 'login.role.district.desc', icon: <IconBuilding size={22} /> },
@@ -23,21 +26,49 @@ const ROLES = [
 export default function Login() {
   const navigate = useNavigate();
   const [role, setRole] = useState('lrb');
+  const [userId, setUserId] = useState(null);
+  const [catalog, setCatalog] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const { t, lang } = useLanguage();
 
-  const handleLogin = (e) => {
-    e.preventDefault();
+  useEffect(() => {
+    const controller = new AbortController();
+    getDemoUsers(controller.signal)
+      .then(setCatalog)
+      .catch(() => {
+        if (!controller.signal.aborted) setError('login.demoLoadError');
+      });
+    return () => controller.abort();
+  }, [attempt]);
+
+  const available = catalog ? ROLES.filter((item) => catalog.users.some((user) => user.role === item.value)) : ROLES;
+  const selected = available.find((item) => item.value === role) || available[0];
+  const candidates = catalog?.users.filter((user) => user.role === selected?.value) || [];
+  const user = candidates.find((candidate) => candidate.id === userId) || candidates[0];
+
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    if (!user || loading) return;
     setLoading(true);
-    setTimeout(() => {
-      const mock = MOCK_USERS.find((u) => u.role === role);
-      localStorage.setItem('user', JSON.stringify(mock));
-      window.dispatchEvent(new Event('dhara:authchange'));
-      navigate(ROLE_DASHBOARD[role] || '/');
-    }, 500);
+    setError('');
+    try {
+      const identity = await selectDemoUser(user);
+      storeDemoUser(identity);
+      navigate(ROLE_DASHBOARD[identity.role] || '/');
+    } catch {
+      setError('login.demoSelectError');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const selected = ROLES.find((r) => r.value === role);
+  const retry = () => {
+    setError('');
+    setCatalog(null);
+    setAttempt((previous) => previous + 1);
+  };
 
   return (
     <div className="min-h-[80vh] flex">
@@ -70,21 +101,27 @@ export default function Login() {
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-3">{t('login.selectRole')}</label>
                 <div className="grid grid-cols-4 gap-2">
-                  {ROLES.map((r) => (
+                  {available.map((r) => (
                     <button
                       key={r.value}
                       type="button"
-                      onClick={() => setRole(r.value)}
+                      disabled={loading || !catalog}
+                      aria-pressed={selected?.value === r.value}
+                      onClick={() => {
+                        setRole(r.value);
+                        setUserId(null);
+                        setError('');
+                      }}
                       className={`p-2.5 rounded-xl border-2 text-center transition-all ${
-                        role === r.value
+                        selected?.value === r.value
                           ? 'border-navy bg-navy/5 shadow-md'
                           : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                       }`}
                     >
-                      <div className={`w-9 h-9 mx-auto mb-1 flex items-center justify-center ${role === r.value ? 'text-navy' : 'text-slate-400'}`}>
+                      <div className={`w-9 h-9 mx-auto mb-1 flex items-center justify-center ${selected?.value === r.value ? 'text-navy' : 'text-slate-400'}`}>
                         {r.icon}
                       </div>
-                      <span className={`text-[10px] font-bold block leading-tight ${role === r.value ? 'text-navy' : 'text-slate-600'}`}>
+                      <span className={`text-[10px] font-bold block leading-tight ${selected?.value === r.value ? 'text-navy' : 'text-slate-600'}`}>
                         {r.label}
                       </span>
                     </button>
@@ -97,15 +134,46 @@ export default function Login() {
                 <div className="bg-navy/5 border border-navy/10 rounded-lg p-3 flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-navy/10 flex items-center justify-center text-navy">{selected.icon}</div>
                   <div>
-                    <p className="text-sm font-bold text-navy">{t(selected.fullKey)}</p>
+                    <p className="text-sm font-bold text-navy">{lang === 'en' && user ? user.fullRole : t(selected.fullKey)}</p>
                     <p className="text-xs text-slate-500">{t(selected.descKey)}</p>
+                    {user && <p className="text-xs text-navy mt-1">{user.name}</p>}
                   </div>
                 </div>
               )}
 
+              {candidates.length > 1 && (
+                <label className="block text-sm font-semibold text-slate-700">
+                  {t('login.demoChooseUser')}
+                  <select
+                    className="input-gov w-full mt-1"
+                    value={user?.id}
+                    disabled={loading}
+                    onChange={(event) => setUserId(candidates.find((item) => String(item.id) === event.target.value)?.id)}
+                  >
+                    {candidates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </label>
+              )}
+
+              {error && (
+                <div role="alert" className="text-xs text-red-700">
+                  {t(error)}{' '}
+                  <button type="button" onClick={retry} className="underline font-semibold">{t('login.demoRetry')}</button>
+                </div>
+              )}
+              {!catalog && !error && <p role="status" className="text-xs text-slate-500">{t('login.demoLoading')}</p>}
+              {catalog?.users.length === 0 && <p role="status" className="text-xs text-slate-500">{t('login.demoEmpty')}</p>}
+              {catalog?.offline && (
+                <p role="status" className="text-xs text-slate-500">
+                  {t('login.demoOffline')}{' '}
+                  <button type="button" onClick={retry} className="underline font-semibold">{t('login.demoRetry')}</button>
+                </p>
+              )}
+
               <button
                 type="submit"
-                disabled={loading}
+                disabled={!user || loading}
+                aria-busy={loading}
                 className="w-full btn-gov-primary !text-sm !py-3 flex items-center justify-center gap-2"
               >
                 {loading ? (
@@ -118,7 +186,7 @@ export default function Login() {
                   </>
                 ) : (
                   <>
-                    {t('login.continueAs', { role: selected?.label })}
+                    {selected ? t('login.continueAs', { role: selected.label }) : t('login.selectRole')}
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                     </svg>

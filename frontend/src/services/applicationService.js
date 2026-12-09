@@ -1,8 +1,7 @@
 import { MOCK_APPLICATIONS } from '../mock/applications';
 import { STAGE_KEY_BY_INDEX } from '../mock/stages';
-import { USE_MOCK } from '../config/env';
-import axios from 'axios';
-import { API_BASE_URL } from '../config/env';
+import { USE_APPLICATION_API, USE_MOCK } from '../config/env';
+import { apiClient } from './apiClient';
 import { buildActivity, pushActivity } from '../mock/activityLog';
 import { seedCompliance, pendingGateForAdvance, depositCleared } from '../mock/complianceGates';
 import { seedGrievances } from '../mock/grievances';
@@ -52,8 +51,7 @@ export async function getMyApplications() {
     // A real backend would filter by phone / assignedOfficer server-side.
     return _apps;
   }
-  const { data } = await axios.get(`${API_BASE_URL}/applications/me`);
-  return data;
+  return (await listApplications({ mine: true })).items;
 }
 
 export async function getApplication(id) {
@@ -61,8 +59,74 @@ export async function getApplication(id) {
     await delay();
     return _apps.find((a) => a.id === id) || null;
   }
-  const { data } = await axios.get(`${API_BASE_URL}/applications/${id}`);
-  return data;
+  return getPersistentApplication(id);
+}
+
+export const PROJECT_TYPE_CODES = ['HIGHWAY', 'RAILWAY', 'IRRIGATION', 'INDUSTRIAL', 'RENEWABLE', 'URBAN'];
+
+export async function listApplications({ mine = false, assigned = false, signal, ...params } = {}) {
+  const path = assigned ? '/applications/assigned-to-me' : mine ? '/applications/my' : '/applications';
+  const { data } = await apiClient.get(path, {
+    params, demoActor: mine || assigned, signal,
+  });
+  return data.data;
+}
+
+export async function getPersistentApplication(id, signal) {
+  const { data } = await apiClient.get(`/applications/${encodeURIComponent(id)}`, { signal });
+  return data.data;
+}
+
+export async function getApplicationHistory(id, signal) {
+  const { data } = await apiClient.get(`/applications/${encodeURIComponent(id)}/history`, { signal });
+  return data.data;
+}
+
+export async function getApplicationJurisdictions(signal) {
+  const { data } = await apiClient.get('/jurisdictions', { signal });
+  return data.data;
+}
+
+function applicationRequest(form) {
+  const optional = (value) => String(value ?? '').trim() || null;
+  return {
+    jurisdictionId: Number(form.jurisdictionId) || null,
+    version: form.version ?? null,
+    details: {
+      projectName: optional(form.projectName),
+      projectType: form.projectType?.toUpperCase() || null,
+      applicantOrganization: optional(form.applicantOrganization),
+      purpose: optional(form.purpose),
+      description: optional(form.description),
+      village: optional(form.village),
+      khasraNo: optional(form.khasraNo),
+      piaName: optional(form.piaName),
+      piaContact: optional(form.piaContact),
+      piaEmail: optional(form.piaEmail),
+      siaConducted: form.siaConducted === 'yes',
+      publicHearingDate: form.siaConducted === 'yes' ? optional(form.publicHearingDate) : null,
+      proposedLandArea: optional(form.areaAcres),
+      areaUnit: optional(form.areaAcres) ? form.areaUnit || 'ACRES' : null,
+      estimatedProjectCost: optional(form.estimatedCost),
+      estimatedParcels: optional(form.estimatedParcels),
+      estimatedFamilies: optional(form.estimatedFamilies),
+      scheduledArea: Boolean(form.scheduledArea),
+    },
+  };
+}
+
+export async function saveApplicationDraft(form, draftId) {
+  const request = applicationRequest(form);
+  const options = { demoActor: true };
+  const response = draftId
+    ? await apiClient.put(`/applications/${draftId}`, request, options)
+    : await apiClient.post('/applications', request, options);
+  return response.data.data;
+}
+
+export async function submitApplicationDraft(id) {
+  const { data } = await apiClient.post(`/applications/${id}/submit`, null, { demoActor: true });
+  return data.data;
 }
 
 // ── Demo anchor ──
@@ -83,7 +147,7 @@ function isDemoTrigger(formData) {
 }
 
 export async function createApplication(formData) {
-  if (USE_MOCK) {
+  if (USE_MOCK && !USE_APPLICATION_API) {
     await delay(600);
     const user = JSON.parse(localStorage.getItem('user') || '{}');
     const now = new Date().toISOString();
@@ -160,8 +224,10 @@ export async function createApplication(formData) {
     _apps.unshift(newApp);
     return newApp;
   }
-  const { data } = await axios.post(`${API_BASE_URL}/applications`, formData);
-  return data;
+  const { data } = await apiClient.post('/applications', applicationRequest(formData), {
+    demoActor: true, params: { submit: true },
+  });
+  return data.data;
 }
 
 // ── Live registry (single source of truth for in-session apps) ──
@@ -190,7 +256,8 @@ export function ensureDemoProject() {
 
 // Returns { ok:true, app } when the stage advances, or { ok:false, reason:gateKey }
 // when an applicable compliance gate blocks advancement.
-export async function advanceApplication(id) {
+export async function advanceApplication(id, request) {
+  if (request) return workflowAction(`/applications/${id}/advance`, request);
   if (USE_MOCK) {
     await delay(400);
     const app = _apps.find((a) => a.id === id);
@@ -213,11 +280,11 @@ export async function advanceApplication(id) {
     }
     return { ok: true, app };
   }
-  const { data } = await axios.post(`${API_BASE_URL}/applications/${id}/advance`);
-  return data;
+  throw new Error("Persistent workflow actions require a workflow version.");
 }
 
-export async function rejectApplication(id) {
+export async function rejectApplication(id, request) {
+  if (request) return workflowAction(`/applications/${id}/reject`, request);
   if (USE_MOCK) {
     await delay(400);
     const app = _apps.find((a) => a.id === id);
@@ -233,8 +300,7 @@ export async function rejectApplication(id) {
     }
     return app;
   }
-  const { data } = await axios.post(`${API_BASE_URL}/applications/${id}/reject`);
-  return data;
+  throw new Error("Persistent workflow actions require a workflow version.");
 }
 
 /**
@@ -246,7 +312,8 @@ export async function rejectApplication(id) {
  * prerequisite for the s.19(2) declaration gate (v4 Part B).
  * @returns {ok:true, app} | {ok:false, reason:string}
  */
-export async function depositAmount(appId) {
+export async function depositAmount(appId, request) {
+  if (request) return workflowAction(`/applications/${appId}/deposit`, request);
   if (USE_MOCK) {
     await delay(600);
     const app = _apps.find((a) => a.id === appId);
@@ -264,11 +331,11 @@ export async function depositAmount(appId) {
     app.compliance = seedCompliance(app);
     return { ok: true, app };
   }
-  const { data } = await axios.post(`${API_BASE_URL}/applications/${appId}/deposit`);
-  return data;
+  throw new Error("Persistent workflow actions require a workflow version.");
 }
 
-export async function satisfyGate(appId, gateKey) {
+export async function satisfyGate(appId, gateKey, request) {
+  if (request) return workflowAction(`/applications/${appId}/gates/${gateKey}/satisfy`, request);
   if (USE_MOCK) {
     await delay(350);
     const app = _apps.find((a) => a.id === appId);
@@ -289,8 +356,29 @@ export async function satisfyGate(appId, gateKey) {
     });
     return { ok: true, app };
   }
-  const { data } = await axios.post(`${API_BASE_URL}/applications/${appId}/gates/${gateKey}/satisfy`);
-  return data;
+  throw new Error("Persistent workflow actions require a workflow version.");
+}
+
+export function isAssignedReviewer(workflow, actor) {
+  if (workflow?.status !== 'ACTIVE') return false;
+  const current = workflow.stages.find((record) => record.stage.code === workflow.currentStage.code);
+  return current?.assignedUser ? current.assignedUser.id === actor.id
+    : workflow.currentStage.responsibleRoleCode === actor.role;
+}
+
+export async function getWorkflow(id, signal) {
+  const { data } = await apiClient.get(`/applications/${encodeURIComponent(id)}/workflow`, { signal });
+  return data.data;
+}
+
+export async function getWorkflowHistory(id, signal) {
+  const { data } = await apiClient.get(`/applications/${encodeURIComponent(id)}/workflow/history`, { signal });
+  return data.data;
+}
+
+async function workflowAction(path, request) {
+  const { data } = await apiClient.post(path, request, { demoActor: true });
+  return data.data;
 }
 
 // ── Grievances ──

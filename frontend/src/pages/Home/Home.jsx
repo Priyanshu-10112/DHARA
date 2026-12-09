@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { APP_NAME } from '../../config/env';
+import { APP_NAME, USE_APPLICATION_API } from '../../config/env';
 import { IMAGES } from '../../config/images';
 import Img from '../../components/ui/Img';
 import { MOCK_NOTICES, NOTICE_TYPE_KEY } from '../../mock/notifications';
@@ -120,7 +120,7 @@ export default function Home() {
     { icon: <IconMap size={22} />, titleKey: 'home.services.gis.title', descKey: 'home.services.gis.desc', to: '/map', tone: 'bg-green/10 text-green-dark' },
     { icon: <IconCoins size={22} />, titleKey: 'home.services.compensation.title', descKey: 'home.services.compensation.desc', to: '/track', tone: 'bg-purple-500/10 text-purple-600' },
     { icon: <IconBell size={22} />, titleKey: 'home.services.notices.title', descKey: 'home.services.notices.desc', to: '/notifications', tone: 'bg-amber-100 text-amber-700' },
-    { icon: <IconMessageBubble size={22} />, titleKey: 'home.services.grievance.title', descKey: 'home.services.grievance.desc', to: '/help', tone: 'bg-red-50 text-red-500' },
+    { icon: <IconMessageBubble size={22} />, titleKey: 'home.services.grievance.title', descKey: 'home.services.grievance.desc', to: USE_APPLICATION_API ? '/grievances' : '/help', tone: 'bg-red-50 text-red-500' },
     { icon: <IconLayers size={22} />, titleKey: 'home.services.records.title', descKey: 'home.services.records.desc', to: '/map', tone: 'bg-sky-50 text-sky-600' },
     { icon: <IconUsers size={22} />, titleKey: 'home.services.officer.title', descKey: 'home.services.officer.desc', to: '/login', tone: 'bg-slate-100 text-slate-600' },
   ];

@@ -27,3 +27,13 @@ pnpm-debug.log*
 
 # OS
 Thumbs.db
+
+# Backend
+.env.*
+!.env.example
+target/
+uploads/
+*.iml
+.classpath
+.project
+.settings/
